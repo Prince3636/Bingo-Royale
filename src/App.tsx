@@ -1,19 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { GameProvider, useGame } from './contexts/GameContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
-import { AuthPage } from './pages/AuthPage';
-import { LobbyPage } from './pages/LobbyPage';
-import { GamePage } from './pages/GamePage';
-import { ModeSelectionPage } from './pages/ModeSelectionPage';
-import { LocalLobbyPage } from './pages/LocalLobbyPage';
-import { Moon, Sun, Volume2, VolumeX, Server, X, AlertTriangle } from 'lucide-react';
+import { Moon, Sun, Volume2, VolumeX, Server, X, AlertTriangle, Loader2 } from 'lucide-react';
 import { Toaster, toast } from 'react-hot-toast';
 import { sound } from './utils/sound';
 import { initMobileApp, setBackHandler, isNative } from './utils/mobile';
 
+const AuthPage = lazy(() => import('./pages/AuthPage').then(m => ({ default: m.AuthPage })));
+const LobbyPage = lazy(() => import('./pages/LobbyPage').then(m => ({ default: m.LobbyPage })));
+const GamePage = lazy(() => import('./pages/GamePage').then(m => ({ default: m.GamePage })));
+const ModeSelectionPage = lazy(() => import('./pages/ModeSelectionPage').then(m => ({ default: m.ModeSelectionPage })));
+const LocalLobbyPage = lazy(() => import('./pages/LocalLobbyPage').then(m => ({ default: m.LocalLobbyPage })));
+
+function PageLoadingFallback() {
+  return (
+    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-bg-base text-fg-base p-6 select-none">
+      <div className="w-12 h-12 rounded-xl bg-arcade-amber border-2 border-fg-base arcade-shadow flex items-center justify-center mb-3 animate-bounce">
+        <Loader2 className="w-6 h-6 text-black animate-spin" />
+      </div>
+      <p className="font-mono text-xs font-bold uppercase tracking-wider text-arcade-amber">
+        Loading Arena...
+      </p>
+    </div>
+  );
+}
+
 export function QuickControls() {
   const { isDark, toggleTheme } = useTheme();
-  const { serverUrl, setCustomServerUrl, connectionStatus } = useGame();
+  const { serverUrl, setCustomServerUrl, connectionStatus, gameState } = useGame();
   const [isMuted, setIsMuted] = useState(() => sound.getMuted());
   const [showSettings, setShowSettings] = useState(false);
   const [inputUrl, setInputUrl] = useState(serverUrl);
@@ -33,6 +47,9 @@ export function QuickControls() {
   };
 
   const isDev = import.meta.env.DEV || (typeof window !== 'undefined' && window.sessionStorage.getItem('br_dev_mode') === 'true');
+
+  // In active Lobby and Game screens, controls are integrated cleanly inside their own headers to avoid any overlapping
+  if (gameState) return null;
 
   return (
     <>
@@ -176,7 +193,7 @@ function GameRouter() {
   const isPlaying = gameState && gameState.status !== 'waiting';
 
   return (
-    <>
+    <Suspense fallback={<PageLoadingFallback />}>
       {!gameMode && <ModeSelectionPage />}
       {gameMode === 'online' && !gameState && <AuthPage />}
       {gameMode === 'local' && !gameState && <LocalLobbyPage />}
@@ -220,7 +237,7 @@ function GameRouter() {
           </div>
         </div>
       )}
-    </>
+    </Suspense>
   );
 }
 

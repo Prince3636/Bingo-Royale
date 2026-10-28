@@ -1,17 +1,21 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useGame } from '../contexts/GameContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { motion, AnimatePresence } from 'motion/react';
-import { Send, Trophy, MessageSquare, LogOut, Sparkles, X, History, Clock } from 'lucide-react';
+import { Send, Trophy, MessageSquare, LogOut, Sparkles, X, History, Clock, Volume2, VolumeX, Sun, Moon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { sound } from '../utils/sound';
 
 export const GamePage: React.FC = () => {
   const { gameState, messages, sendMessage, markNumber, socket, playerId, leaveRoom, resetRoom, showNotification } = useGame();
+  const { isDark, toggleTheme } = useTheme();
+  const [isMuted, setIsMuted] = useState(() => sound.getMuted());
   const [chatText, setChatText] = useState('');
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [lastReadMessageCount, setLastReadMessageCount] = useState(0);
   const [timeLeft, setTimeLeft] = useState<number>(15);
+  const [focusedCell, setFocusedCell] = useState<{ r: number; c: number }>({ r: 2, c: 2 });
   const chatEndRef = useRef<HTMLDivElement>(null);
   const prevTurnRef = useRef<string | null>(null);
   const prevDrawnCountRef = useRef<number>(0);
@@ -19,6 +23,52 @@ export const GamePage: React.FC = () => {
   const myPlayer = gameState?.players.find(p => p.id === playerId || (socket?.id && p.socketId === socket.id));
   const isMyTurn = !!(myPlayer && gameState?.currentTurn === myPlayer.id);
   const currentPlayer = gameState?.players.find(p => p.id === gameState?.currentTurn);
+
+  // Keyboard navigation for Bingo grid (Arrow Keys + Space/Enter)
+  useEffect(() => {
+    if (gameState?.status !== 'playing') return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') {
+        return;
+      }
+
+      switch (e.key) {
+        case 'ArrowUp':
+          e.preventDefault();
+          setFocusedCell(prev => ({ ...prev, r: Math.max(0, prev.r - 1) }));
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          setFocusedCell(prev => ({ ...prev, r: Math.min(4, prev.r + 1) }));
+          break;
+        case 'ArrowLeft':
+          e.preventDefault();
+          setFocusedCell(prev => ({ ...prev, c: Math.max(0, prev.c - 1) }));
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          setFocusedCell(prev => ({ ...prev, c: Math.min(4, prev.c + 1) }));
+          break;
+        case 'Enter':
+        case ' ':
+          e.preventDefault();
+          if (myPlayer?.board) {
+            const num = myPlayer.board[focusedCell.r][focusedCell.c];
+            const isMarked = myPlayer.marked[focusedCell.r][focusedCell.c];
+            const isDrawn = gameState.drawnNumbers.includes(num);
+            const canMark = !isMarked && (isDrawn || isMyTurn);
+            if (canMark) {
+              handleCellClick(focusedCell.r, focusedCell.c, num, canMark);
+            }
+          }
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [focusedCell, gameState?.status, gameState?.drawnNumbers, isMyTurn, myPlayer]);
 
   // Synchronized countdown timer driven by authoritative server turnDeadline (Requirements 18, 21, 33)
   useEffect(() => {
@@ -141,11 +191,11 @@ export const GamePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Center / Right controls */}
-        <div className="flex items-center gap-2 pr-24 sm:pr-28">
+        {/* Center / Right controls (Unified Header, Zero Overlap) */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             onClick={() => { sound.playPop(); setIsHistoryOpen(!isHistoryOpen); }}
-            className={`px-2.5 py-1 rounded-lg border-2 border-fg-base text-[11px] font-mono font-bold uppercase flex items-center gap-1 transition-all ${
+            className={`px-2 py-1 rounded-lg border-2 border-fg-base text-[11px] font-mono font-bold uppercase flex items-center gap-1 transition-all ${
               isHistoryOpen ? 'bg-fg-base text-bg-base' : 'bg-panel hover:bg-black/5 dark:hover:bg-white/5'
             }`}
             title="Drawn Numbers History"
@@ -156,12 +206,33 @@ export const GamePage: React.FC = () => {
           </button>
 
           <button
+            onClick={() => {
+              const next = sound.toggleMute();
+              setIsMuted(next);
+            }}
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base"
+            title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+            aria-label="Toggle Sound"
+          >
+            {isMuted ? <VolumeX size={14} className="opacity-60" /> : <Volume2 size={14} className="text-arcade-amber" />}
+          </button>
+
+          <button
+            onClick={toggleTheme}
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base"
+            title="Toggle Theme"
+            aria-label="Toggle Theme"
+          >
+            {isDark ? <Sun size={14} className="text-arcade-amber" /> : <Moon size={14} />}
+          </button>
+
+          <button
             onClick={confirmExit}
-            className="px-2.5 py-1 rounded-lg border-2 border-fg-base text-arcade-crimson hover:bg-red-500/10 text-[11px] font-bold uppercase flex items-center gap-1 transition-colors"
+            className="px-2 sm:px-2.5 py-1 rounded-lg border-2 border-fg-base text-arcade-crimson hover:bg-red-500/10 text-[11px] font-bold uppercase flex items-center gap-1 transition-colors"
             title="Quit Match"
           >
             <LogOut size={13} />
-            <span className="hidden sm:inline">Quit</span>
+            <span className="hidden xs:inline">Quit</span>
           </button>
         </div>
       </header>
@@ -247,7 +318,7 @@ export const GamePage: React.FC = () => {
         </aside>
 
         {/* Center: Interactive Arena (Turn HUD, Last Ball, 5x5 Board) */}
-        <div className="flex-1 flex flex-col items-center justify-between sm:justify-center gap-2 sm:gap-4 overflow-y-auto px-1">
+        <div className="flex-1 flex flex-col items-center justify-center gap-2 sm:gap-3 overflow-y-auto px-1 py-1 sm:py-2">
           
           {/* Winner / Champion Screen Overlay */}
           {gameState.status === 'finished' && gameState.overallWinner ? (
@@ -296,22 +367,20 @@ export const GamePage: React.FC = () => {
           ) : (
             <>
               {/* Compact Unified Game HUD (Mobile & Desktop) */}
-              <div className="w-full max-w-[360px] sm:max-w-[440px] bg-panel border-2 border-fg-base rounded-2xl p-2.5 sm:p-3 arcade-shadow flex items-center justify-between gap-3 shrink-0">
-                {/* Last Called Ball Badge */}
-                <div className="flex items-center gap-2.5">
-                  <div className="relative">
-                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-arcade-amber border-2 border-fg-base flex flex-col items-center justify-center text-black font-black leading-none arcade-shadow-sm">
-                      <span className="text-[8px] font-mono uppercase tracking-tighter opacity-70">CALLED</span>
-                      <span className="text-xl sm:text-2xl italic">
-                        {lastDrawnNumber !== null ? lastDrawnNumber : '--'}
-                      </span>
-                    </div>
+              <div className="w-full max-w-[360px] sm:max-w-[420px] bg-panel border-2 border-fg-base rounded-2xl p-2.5 sm:p-3 arcade-shadow flex items-center justify-between gap-2.5 shrink-0">
+                {/* 3D Glossy Arcade Bingo Ball */}
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br from-amber-300 via-arcade-amber to-amber-600 border-2 border-fg-base flex flex-col items-center justify-center text-black font-black arcade-shadow-sm shrink-0">
+                    <span className="text-[7px] sm:text-[8px] font-mono uppercase tracking-widest opacity-80 font-black">BALL</span>
+                    <span className="text-xl sm:text-2xl font-mono leading-none tracking-tight">
+                      {lastDrawnNumber !== null ? lastDrawnNumber : '--'}
+                    </span>
                   </div>
 
                   <div className="min-w-0">
-                    <div className="text-[10px] font-mono uppercase opacity-50 font-bold">Current Turn</div>
+                    <div className="text-[9px] font-mono uppercase opacity-60 font-bold">Current Turn</div>
                     <div className="flex items-center gap-1.5">
-                      <span className="font-black uppercase text-xs sm:text-sm truncate max-w-[120px] sm:max-w-[150px]">
+                      <span className="font-black uppercase text-xs sm:text-sm truncate max-w-[100px] sm:max-w-[130px]">
                         {currentPlayer?.name}
                       </span>
                       {isMyTurn && (
@@ -324,41 +393,39 @@ export const GamePage: React.FC = () => {
                 </div>
 
                 {/* Turn Action Badge & Server-Authoritative Turn Timer */}
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                   <div 
                     id="turn-timer"
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border-2 font-mono font-bold text-xs transition-colors ${
+                    className={`flex items-center gap-1 px-2 py-1.5 rounded-xl border-2 font-mono font-black text-xs transition-colors ${
                       timeLeft <= 5 
-                        ? 'border-red-500 bg-red-500/10 text-red-500 animate-pulse' 
-                        : 'border-card-border bg-black/5 dark:bg-white/5 text-fg-base'
+                        ? 'border-arcade-crimson bg-arcade-crimson/15 text-arcade-crimson animate-pulse' 
+                        : 'border-card-border bg-panel text-fg-base'
                     }`}
                     title={isMyTurn ? "Your turn timer" : `${currentPlayer?.name || 'Current player'}'s turn timer`}
                   >
-                    <Clock size={14} className={timeLeft <= 5 ? 'text-red-500' : 'opacity-70'} />
-                    <span>
-                      {timeLeft === 0 ? "Time's up!" : `${timeLeft}s`}
-                    </span>
+                    <Clock size={13} className={timeLeft <= 5 ? 'text-arcade-crimson animate-spin' : 'opacity-60'} />
+                    <span>{timeLeft}s</span>
                   </div>
 
                   {isMyTurn ? (
                     <motion.div 
                       animate={{ scale: [1, 1.05, 1] }} 
                       transition={{ repeat: Infinity, duration: 1.2 }}
-                      className="px-2.5 py-1.5 rounded-xl bg-arcade-amber text-black font-black uppercase text-[10px] sm:text-xs tracking-wider flex items-center gap-1 shadow-sm whitespace-nowrap"
+                      className="px-2 py-1.5 rounded-xl bg-arcade-amber text-black font-black uppercase text-[10px] tracking-wider flex items-center gap-1 shadow-sm whitespace-nowrap"
                     >
-                      <Sparkles size={13} />
+                      <Sparkles size={12} />
                       <span>Pick a Number!</span>
                     </motion.div>
                   ) : (
-                    <div className="hidden sm:block px-2.5 py-1 rounded-lg bg-black/5 dark:bg-white/5 border border-card-border text-[10px] font-mono opacity-70 whitespace-nowrap">
+                    <div className="hidden sm:block px-2 py-1 rounded-lg bg-panel border border-card-border text-[10px] font-mono opacity-60 whitespace-nowrap">
                       Waiting...
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Mobile Player Progress Avatars (< lg screens) */}
-              <div className="lg:hidden w-full max-w-[360px] sm:max-w-[440px] flex items-center gap-2 overflow-x-auto pb-1 shrink-0">
+              {/* Mobile Player Progress Badges (< lg screens) */}
+              <div className="lg:hidden w-full max-w-[360px] sm:max-w-[420px] flex items-center gap-2 overflow-x-auto pb-0.5 shrink-0">
                 {gameState.players.map(p => {
                   const isCurrentTurn = gameState.currentTurn === p.id;
                   const isMe = p.id === myPlayer?.id;
@@ -366,43 +433,53 @@ export const GamePage: React.FC = () => {
                   return (
                     <div 
                       key={p.id}
-                      className={`flex items-center gap-1.5 px-2 py-1 rounded-xl border shrink-0 transition-all ${
+                      className={`flex items-center gap-1.5 px-2 py-1 rounded-xl border-2 shrink-0 transition-all ${
                         isCurrentTurn 
-                          ? 'border-arcade-amber bg-arcade-amber/20 font-bold' 
-                          : 'border-card-border bg-panel opacity-80'
+                          ? 'border-arcade-amber bg-arcade-amber/20 font-bold shadow-sm' 
+                          : 'border-card-border bg-panel opacity-85'
                       }`}
                     >
-                      <span className={`w-4 h-4 rounded-full text-[9px] font-mono font-bold flex items-center justify-center ${
-                        p.isBot ? 'bg-panel text-fg-base' : 'bg-arcade-amber text-black'
+                      <span className={`w-5 h-5 rounded-md text-[10px] font-mono font-bold flex items-center justify-center border ${
+                        p.isBot ? 'bg-panel border-card-border text-fg-base' : 'bg-arcade-amber border-black text-black'
                       }`}>
-                        {p.name[0].toUpperCase()}
+                        {p.isHost ? '👑' : p.isBot ? '🤖' : p.name[0].toUpperCase()}
                       </span>
-                      <span className="text-[10px] uppercase truncate max-w-[55px]">
+                      <span className={`text-[11px] font-bold uppercase truncate max-w-[65px] ${isMe ? 'text-arcade-amber' : ''}`}>
                         {isMe ? 'YOU' : p.name}
                       </span>
                       {/* Lines indicator */}
-                      <span className="text-[9px] font-mono font-bold text-arcade-crimson">
-                        {p.completedLines}L
+                      <span className="text-[10px] font-mono font-black text-arcade-crimson">
+                        ⭐{p.completedLines}/5
                       </span>
                     </div>
                   );
                 })}
               </div>
 
-              {/* 3. The 5x5 BINGO Board (Perfect fluid responsive fit!) */}
-              <div className="w-full flex justify-center items-center my-auto">
-                <div className="w-full max-w-[min(90vw,350px)] sm:max-w-[420px] bg-panel border-3 border-fg-base rounded-2xl p-2.5 sm:p-4 arcade-shadow-lg">
-                  {/* B-I-N-G-O Headers */}
-                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5 mb-1.5 sm:mb-2.5">
+              {/* 3. The 5x5 BINGO Board (Centered arcade layout, zero stark white flashes!) */}
+              <div className="w-full flex justify-center items-center">
+                <div className="w-full max-w-[360px] sm:max-w-[420px] bg-panel border-3 border-fg-base rounded-2xl p-3 sm:p-4 arcade-shadow-lg">
+                  {/* Progress Header above B-I-N-G-O letters */}
+                  <div className="flex items-center justify-between px-0.5 mb-2">
+                    <span className="text-[10px] sm:text-xs font-mono font-bold uppercase tracking-wider text-arcade-amber flex items-center gap-1">
+                      <Sparkles size={12} /> BINGO PROGRESS:
+                    </span>
+                    <span className="text-[10px] sm:text-xs font-mono font-black px-2 py-0.5 rounded-md bg-panel border border-card-border text-fg-base">
+                      {(myPlayer?.completedLines || 0)} / 5 Lines {(myPlayer?.completedLines || 0) >= 5 ? '🎉 BINGO!' : ''}
+                    </span>
+                  </div>
+
+                  {/* B-I-N-G-O Header Marquee */}
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2 mb-2 sm:mb-2.5">
                     {['B', 'I', 'N', 'G', 'O'].map((letter, idx) => {
                       const isCompleted = (myPlayer?.completedLines || 0) > idx;
                       return (
                         <div 
                           key={letter}
-                          className={`aspect-[1.3/1] rounded-lg sm:rounded-xl border-2 flex items-center justify-center text-base sm:text-2xl font-black italic tracking-wider transition-all duration-300 ${
+                          className={`aspect-[1.3/1] rounded-xl border-2 flex items-center justify-center text-lg sm:text-2xl font-black italic tracking-wider transition-all duration-300 ${
                             isCompleted 
-                              ? 'bg-arcade-crimson text-white border-red-700 shadow-md scale-105 glow-crimson' 
-                              : 'bg-panel text-fg-base border-fg-base opacity-75'
+                              ? 'bg-gradient-to-br from-amber-400 via-arcade-amber to-arcade-crimson text-black border-amber-300 shadow-md scale-105 glow-amber animate-pulse' 
+                              : 'bg-panel-subtle text-fg-base/40 border-card-border'
                           }`}
                         >
                           {letter}
@@ -412,12 +489,17 @@ export const GamePage: React.FC = () => {
                   </div>
 
                   {/* 5x5 Cells Grid */}
-                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+                  <div 
+                    role="grid" 
+                    aria-label="Bingo Game Board" 
+                    className="grid grid-cols-5 gap-1.5 sm:gap-2"
+                  >
                     {myPlayer?.board.map((row, rIdx) => 
                       row.map((num, cIdx) => {
                         const isMarked = myPlayer.marked[rIdx][cIdx];
                         const isDrawn = gameState.drawnNumbers.includes(num);
                         const isLastDrawn = lastDrawnNumber === num;
+                        const isFocused = focusedCell.r === rIdx && focusedCell.c === cIdx;
                         
                         // Can mark if it's already drawn OR if it's my turn (to pick & call it)
                         const canMark = !isMarked && (isDrawn || isMyTurn);
@@ -425,38 +507,50 @@ export const GamePage: React.FC = () => {
                         return (
                           <button
                             key={`${rIdx}-${cIdx}`}
-                            onClick={() => handleCellClick(rIdx, cIdx, num, canMark)}
+                            role="gridcell"
+                            aria-selected={isMarked}
+                            aria-label={`Number ${num}${isMarked ? ', Marked' : isDrawn ? ', Called and ready to mark' : isMyTurn ? ', Your turn to call' : ', Unmarked'}`}
+                            onClick={() => {
+                              setFocusedCell({ r: rIdx, c: cIdx });
+                              handleCellClick(rIdx, cIdx, num, canMark);
+                            }}
                             disabled={!canMark}
                             className={`
-                              aspect-square rounded-lg sm:rounded-xl border-2 flex items-center justify-center font-black text-sm sm:text-xl transition-all relative
+                              aspect-square rounded-xl border-2 flex items-center justify-center font-black text-sm sm:text-xl transition-all relative overflow-hidden select-none
                               ${isMarked 
-                                ? 'bg-fg-base text-bg-base border-fg-base shadow-inner scale-[0.98]' 
-                                : canMark
-                                ? 'bg-panel text-fg-base border-fg-base hover:scale-105 active:scale-95 cursor-pointer hover:border-arcade-amber' 
-                                : 'bg-panel text-fg-base border-card-border opacity-60 cursor-not-allowed'
+                                ? 'bg-panel border-arcade-crimson text-fg-base shadow-inner scale-[0.98]' 
+                                : !isMarked && isDrawn
+                                ? 'bg-arcade-amber/25 border-arcade-amber text-fg-base ring-2 ring-arcade-amber ring-offset-1 font-black animate-pulse cursor-pointer hover:scale-105 active:scale-95' 
+                                : !isMarked && isMyTurn
+                                ? 'bg-panel border-fg-base text-fg-base hover:border-arcade-amber hover:bg-arcade-amber/15 cursor-pointer hover:scale-105 active:scale-95 arcade-shadow-sm' 
+                                : 'bg-panel border-card-border text-fg-base/70 cursor-not-allowed opacity-80'
                               }
-                              ${!isMarked && isMyTurn && !isDrawn ? 'border-arcade-amber border-dashed bg-arcade-amber/10 animate-pulse' : ''}
-                              ${!isMarked && isDrawn ? 'ring-2 ring-arcade-amber ring-offset-1 bg-arcade-amber/20 font-black' : ''}
-                              ${isLastDrawn && !isMarked ? 'glow-amber scale-105' : ''}
+                              ${isLastDrawn && !isMarked ? 'glow-amber scale-105 ring-2 ring-arcade-amber' : ''}
+                              ${isFocused ? 'outline-none ring-3 ring-arcade-amber ring-offset-2 z-10' : ''}
                             `}
                           >
-                            <span>{num}</span>
+                            {/* Number is ALWAYS cleanly visible */}
+                            <span className={`z-0 ${isMarked ? 'opacity-70 font-bold' : ''}`}>{num}</span>
 
-                            {/* Marked Cross Indicator */}
+                            {/* Retro Bingo Dauber Stamp Effect (Crisp translucent stamp, zero white box flash) */}
                             {isMarked && (
                               <motion.div 
-                                initial={{ scale: 0 }}
-                                animate={{ scale: 1 }}
-                                className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                                initial={{ scale: 0, rotate: -20 }}
+                                animate={{ scale: 1, rotate: 0 }}
+                                className="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
                               >
-                                <div className="w-[85%] h-1 bg-arcade-crimson rotate-45 rounded-full" />
-                                <div className="w-[85%] h-1 bg-arcade-crimson -rotate-45 absolute rounded-full" />
+                                <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-full border-2 sm:border-3 border-arcade-crimson bg-arcade-crimson/25 backdrop-blur-[0.5px] flex items-center justify-center shadow-inner">
+                                  <div className="relative w-4 h-4 sm:w-5 sm:h-5">
+                                    <div className="w-full h-0.5 sm:h-1 bg-arcade-crimson rotate-45 absolute top-1/2 -translate-y-1/2 rounded-full" />
+                                    <div className="w-full h-0.5 sm:h-1 bg-arcade-crimson -rotate-45 absolute top-1/2 -translate-y-1/2 rounded-full" />
+                                  </div>
+                                </div>
                               </motion.div>
                             )}
 
                             {/* Ready to mark beacon indicator */}
                             {!isMarked && isDrawn && (
-                              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-arcade-amber animate-ping" />
+                              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-arcade-amber animate-ping z-10" />
                             )}
                           </button>
                         );
@@ -467,21 +561,21 @@ export const GamePage: React.FC = () => {
               </div>
 
               {/* Recent Drawn Numbers Ticker */}
-              <div className="w-full max-w-[360px] sm:max-w-[440px] flex items-center gap-1.5 px-2 py-1 rounded-xl bg-panel border border-card-border text-[11px] font-mono overflow-x-auto shrink-0">
-                <span className="opacity-50 font-bold shrink-0">Recent:</span>
+              <div className="w-full max-w-[360px] sm:max-w-[420px] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-panel border-2 border-fg-base text-xs font-mono overflow-x-auto shrink-0 arcade-shadow-sm">
+                <span className="opacity-60 font-bold shrink-0">Recent:</span>
                 {recentDrawnNumbers.length > 0 ? (
                   recentDrawnNumbers.map((num, i) => (
                     <span 
                       key={i}
-                      className={`px-1.5 py-0.5 rounded font-black shrink-0 ${
-                        i === 0 ? 'bg-arcade-amber text-black' : 'bg-black/5 dark:bg-white/5 text-fg-base'
+                      className={`px-2 py-0.5 rounded-lg font-black shrink-0 ${
+                        i === 0 ? 'bg-arcade-amber text-black' : 'bg-black/5 dark:bg-white/10 text-fg-base'
                       }`}
                     >
                       {num}
                     </span>
                   ))
                 ) : (
-                  <span className="opacity-40 italic">No numbers called yet</span>
+                  <span className="opacity-40 italic text-[11px]">No numbers called yet</span>
                 )}
               </div>
             </>

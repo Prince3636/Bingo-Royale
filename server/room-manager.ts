@@ -3,6 +3,9 @@ import { Server, Socket } from 'socket.io';
 import { GameState, Player, ChatMessage, ClientToServerEvents, ServerToClientEvents, AckCallback } from '../src/types/game';
 import { generateBingoBoard, checkBingo } from '../src/utils/bingo';
 import { IGameStateStore, MemoryGameStateStore } from './game-store';
+import { TurnTimerService } from './services/turn-timer.service';
+import { BotService } from './services/bot.service';
+import { ChatService } from './services/chat.service';
 import { config } from './config';
 import { logger } from './logger';
 
@@ -13,7 +16,7 @@ export class RoomManager {
   private disconnectTimers: Map<string, NodeJS.Timeout> = new Map();
   private botTimers: Map<string, NodeJS.Timeout> = new Map();
   private roundTimers: Map<string, NodeJS.Timeout> = new Map();
-  private turnTimers: Map<string, NodeJS.Timeout> = new Map();
+  private turnTimerService: TurnTimerService;
   private cleanupInterval: NodeJS.Timeout;
 
   constructor(
@@ -22,6 +25,7 @@ export class RoomManager {
   ) {
     this.io = io;
     this.store = store;
+    this.turnTimerService = new TurnTimerService(config.TURN_TIME_LIMIT_SECONDS);
 
     // Periodic sweep for abandoned or expired rooms
     this.cleanupInterval = setInterval(() => {
@@ -512,22 +516,13 @@ export class RoomManager {
   }
 
   public clearTurnTimer(roomId: string): void {
-    if (this.turnTimers.has(roomId)) {
-      clearTimeout(this.turnTimers.get(roomId)!);
-      this.turnTimers.delete(roomId);
-    }
+    this.turnTimerService.clearTimer(roomId);
   }
 
   private scheduleTurnTimer(roomId: string, turnId: number, playerId: string): void {
-    this.clearTurnTimer(roomId);
-
-    const timer = setTimeout(() => {
-      this.handleTurnTimeout(roomId, turnId, playerId).catch(err => {
-        logger.error('Error handling turn timeout', { roomId, error: String(err) });
-      });
-    }, config.TURN_TIME_LIMIT_SECONDS * 1000);
-
-    this.turnTimers.set(roomId, timer);
+    this.turnTimerService.scheduleTimer(roomId, turnId, playerId, async (rId, tId, pId) => {
+      await this.handleTurnTimeout(rId, tId, pId);
+    });
   }
 
   public async handleTurnTimeout(roomId: string, turnId: number, playerId: string): Promise<void> {
@@ -685,26 +680,10 @@ export class RoomManager {
     const bot = room.players.find(p => p.id === room.currentTurn && p.isBot);
     if (!bot) return;
 
-    const unmarkedCoords: { r: number; c: number }[] = [];
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 5; c++) {
-        if (!bot.marked[r][c]) {
-          unmarkedCoords.push({ r, c });
-        }
-      }
-    }
+    const move = BotService.selectBotMove(bot, room.drawnNumbers);
+    if (!move) return;
 
-    if (unmarkedCoords.length === 0) return;
-
-    const availableNumbers = unmarkedCoords.filter(
-      coord => !room.drawnNumbers.includes(bot.board[coord.r][coord.c])
-    );
-
-    const chosenCoord = availableNumbers.length > 0
-      ? availableNumbers[Math.floor(Math.random() * availableNumbers.length)]
-      : unmarkedCoords[Math.floor(Math.random() * unmarkedCoords.length)];
-
-    const chosenNum = bot.board[chosenCoord.r][chosenCoord.c];
+    const chosenNum = move.num;
 
     if (!room.drawnNumbers.includes(chosenNum)) {
       // Clear turn timer as bot valid move executed
@@ -850,12 +829,7 @@ export class RoomManager {
     }
 
     const botId = `bot_${this.generateId(5)}`;
-    // Generate unique bot name that won't collide after remove+re-add
-    const existingBotNames = new Set(room.players.filter(p => p.isBot).map(p => p.name));
-    let botNumber = 1;
-    while (existingBotNames.has(`Bot ${botNumber}`)) {
-      botNumber++;
-    }
+    const botName = BotService.getNextBotName(room.players);
     const botBoard = generateBingoBoard();
     const marked = Array(5).fill(null).map(() => Array(5).fill(false));
     marked[2][2] = true;
@@ -863,7 +837,7 @@ export class RoomManager {
     const bot: Player = {
       id: botId,
       socketId: null,
-      name: `Bot ${botNumber}`,
+      name: botName,
       isHost: false,
       isBot: true,
       board: botBoard,
@@ -1161,26 +1135,8 @@ export class RoomManager {
     const player = room.players.find(p => p.id === mapping.playerId);
     if (!player) return;
 
-    if (typeof rawText !== 'string') return;
-
-    // Sanitize & escape HTML
-    const sanitized = rawText
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;')
-      .trim()
-      .slice(0, config.MAX_CHAT_MESSAGE_LENGTH);
-
-    if (!sanitized) return;
-
-    const message: ChatMessage = {
-      id: crypto.randomUUID(),
-      sender: player.name,
-      text: sanitized,
-      timestamp: Date.now()
-    };
+    const message = ChatService.sanitizeAndCreateMessage(player.name, rawText, config.MAX_CHAT_MESSAGE_LENGTH);
+    if (!message) return;
 
     room.lastActivity = Date.now();
     await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
@@ -1225,11 +1181,10 @@ export class RoomManager {
   public shutdown(): void {
     logger.info('RoomManager shutting down, cleaning all timers and rooms');
     clearInterval(this.cleanupInterval);
-    this.turnTimers.forEach(t => clearTimeout(t));
+    this.turnTimerService.clearAll();
     this.botTimers.forEach(t => clearTimeout(t));
     this.roundTimers.forEach(t => clearTimeout(t));
     this.disconnectTimers.forEach(t => clearTimeout(t));
-    this.turnTimers.clear();
     this.botTimers.clear();
     this.roundTimers.clear();
     this.disconnectTimers.clear();

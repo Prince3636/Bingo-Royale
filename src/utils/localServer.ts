@@ -30,6 +30,8 @@ export interface BingoLocalServerPluginInterface {
   disconnectClient(options: { clientId: string }): Promise<{ success: boolean }>;
   startDiscovery(): Promise<{ success: boolean }>;
   stopDiscovery(): Promise<{ success: boolean }>;
+  requestNotificationPermission?(): Promise<{ granted: boolean }>;
+  openBatterySettings?(): Promise<{ opened: boolean }>;
   addListener(eventName: 'clientConnected', listenerFunc: (info: ClientConnectionInfo) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'clientDisconnected', listenerFunc: (info: { clientId: string; code?: number; reason?: string }) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'clientMessage', listenerFunc: (info: ClientMessageInfo) => void): Promise<PluginListenerHandle>;
@@ -98,6 +100,14 @@ class WebLocalServerFallback implements BingoLocalServerPluginInterface {
 
   async stopDiscovery(): Promise<{ success: boolean }> {
     return { success: true };
+  }
+
+  async requestNotificationPermission(): Promise<{ granted: boolean }> {
+    return { granted: true };
+  }
+
+  async openBatterySettings(): Promise<{ opened: boolean }> {
+    return { opened: false };
   }
 
   async addListener(eventName: string, listenerFunc: (...args: any[]) => void): Promise<PluginListenerHandle> {

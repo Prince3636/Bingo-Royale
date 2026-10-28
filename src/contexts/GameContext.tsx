@@ -337,31 +337,29 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     transportRef.current?.resetRoom();
   };
 
-  const showNotification = (title: string, message: string, duration: number = 3500) => {
+  const showNotification = (title: string, message: string, duration: number = 2000) => {
     toast.custom((t) => (
       <div
         onClick={() => toast.dismiss(t.id)}
         className={`${
           t.visible ? 'animate-enter' : 'animate-leave'
-        } max-w-sm w-full bg-panel border-3 border-fg-base shadow-[6px_6px_0px_0px_rgba(var(--shadow-color),0.3)] pointer-events-auto flex flex-col p-3.5 rounded-xl cursor-pointer active:scale-98 transition-transform select-none`}
+        } max-w-xs w-full bg-panel border-2 border-fg-base arcade-shadow-sm pointer-events-auto flex items-center gap-2.5 p-2.5 rounded-xl cursor-pointer active:scale-98 transition-all select-none`}
       >
-        <div className="flex justify-between items-center mb-1.5 border-b-2 border-card-border pb-1.5">
-          <h3 className="text-sm font-black uppercase italic tracking-wider text-fg-base flex items-center gap-1.5">
-            🔔 {title}
-          </h3>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              toast.dismiss(t.id);
-            }}
-            className="w-7 h-7 rounded-lg bg-black/5 dark:bg-white/10 hover:bg-arcade-crimson hover:text-white flex items-center justify-center font-bold text-xs transition-colors shrink-0"
-            aria-label="Close notification"
-          >
-            ✕
-          </button>
+        <span className="text-sm shrink-0">🔔</span>
+        <div className="flex-1 min-w-0">
+          <div className="text-xs font-black uppercase italic text-arcade-amber truncate">{title}</div>
+          <div className="font-mono text-[11px] text-fg-base opacity-90 line-clamp-2 leading-tight">{message}</div>
         </div>
-        <p className="font-mono text-xs text-fg-base opacity-90 leading-relaxed">{message}</p>
-        <div className="text-[10px] font-mono text-arcade-amber opacity-75 mt-1">Tap anywhere to close</div>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            toast.dismiss(t.id);
+          }}
+          className="w-5 h-5 rounded hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center font-bold text-[10px] shrink-0"
+          aria-label="Close notification"
+        >
+          ✕
+        </button>
       </div>
     ), { duration });
   };

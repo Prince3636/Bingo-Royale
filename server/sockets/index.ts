@@ -57,7 +57,8 @@ export const setupSocketHandlers = async (
   const actionRateLimiter = new RateLimiter(config.RATE_LIMIT.ACTIONS_PER_SEC, 1000);
 
   io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>) => {
-    logger.info('Socket connected', { socketId: socket.id, address: socket.handshake.address });
+    const clientIp = socket.handshake.address || socket.id;
+    logger.info('Socket connected', { socketId: socket.id, address: clientIp });
 
     // Helper: Safely handle socket errors without crashing
     const safeHandle = async (actionName: string, fn: () => Promise<unknown> | unknown) => {
@@ -69,30 +70,30 @@ export const setupSocketHandlers = async (
       }
     };
 
-    // Create Room
+    // Create Room (Rate limited by client IP)
     socket.on('create-room', (name) => {
       safeHandle('create-room', async () => {
-        if (!createRoomLimiter.isAllowed(socket.id)) {
+        if (!createRoomLimiter.isAllowed(clientIp)) {
           return socket.emit('error', 'Room creation limit reached. Please wait a minute.');
         }
         await roomManager.createRoom(socket, name);
       });
     });
 
-    // Join Room
+    // Join Room (Rate limited by client IP)
     socket.on('join-room', (roomId, name, explicitPlayerId, reconnectToken) => {
       safeHandle('join-room', async () => {
-        if (!joinRoomLimiter.isAllowed(socket.id)) {
+        if (!joinRoomLimiter.isAllowed(clientIp)) {
           return socket.emit('error', 'Too many join attempts. Please slow down.');
         }
         await roomManager.joinRoom(socket, roomId, name, explicitPlayerId, reconnectToken);
       });
     });
 
-    // Reconnect Room
+    // Reconnect Room (Rate limited by client IP)
     socket.on('reconnect-room', (roomId, playerId, reconnectToken) => {
       safeHandle('reconnect-room', async () => {
-        if (!reconnectLimiter.isAllowed(socket.id)) {
+        if (!reconnectLimiter.isAllowed(clientIp)) {
           return socket.emit('error', 'Too many reconnect attempts. Please wait.');
         }
         if (!reconnectToken) {
@@ -234,11 +235,6 @@ export const setupSocketHandlers = async (
     // Disconnect
     socket.on('disconnect', (reason) => {
       logger.info('Socket disconnected', { socketId: socket.id, reason });
-      createRoomLimiter.reset(socket.id);
-      joinRoomLimiter.reset(socket.id);
-      reconnectLimiter.reset(socket.id);
-      chatRateLimiter.reset(socket.id);
-      actionRateLimiter.reset(socket.id);
 
       safeHandle('disconnect', async () => {
         await roomManager.handleSocketDisconnect(socket);

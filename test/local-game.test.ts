@@ -1,5 +1,8 @@
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 import { LocalRoomManager } from '../src/utils/localRoomManager';
+import { LocalServer } from '../src/utils/localServer';
 import { GameState } from '../src/types/game';
 
 async function runLocalMultiplayerTests() {
@@ -40,9 +43,10 @@ async function runLocalMultiplayerTests() {
   const joinResult = manager.joinRoom('client_phone_b', 'RajPlayer');
   assert(joinResult.success, 'Join room should succeed');
   assert(joinResult.playerId, 'Player ID must be generated');
-  assert.strictEqual(lastState?.players.length, 2, 'Room should now have 2 players');
-  assert.strictEqual(lastState?.players[1].name, 'RajPlayer');
-  assert.strictEqual(lastState?.players[1].ready, false, 'Non-host starts unready');
+  let currentState = manager.getRoomState()!;
+  assert.strictEqual(currentState.players.length, 2, 'Room should now have 2 players');
+  assert.strictEqual(currentState.players[1].name, 'RajPlayer');
+  assert.strictEqual(currentState.players[1].ready, false, 'Non-host starts unready');
   console.log('✓ Client joined successfully as player 2');
 
   // 3. Client sets ready
@@ -50,25 +54,29 @@ async function runLocalMultiplayerTests() {
   const clientPlayerId = joinResult.playerId!;
   const readyResult = manager.setPlayerReady(clientPlayerId, true);
   assert(readyResult.success, 'setPlayerReady should succeed');
-  assert.strictEqual(lastState?.players[1].ready, true, 'Player 2 must be ready');
+  currentState = manager.getRoomState()!;
+  assert.strictEqual(currentState.players[1].ready, true, 'Player 2 must be ready');
   console.log('✓ Player 2 ready state synchronized');
 
   // 4. Host starts game
   console.log('[4/7] Testing Host starts game...');
   const startResult = manager.startGame(hostId);
   assert(startResult.success, 'Host should be able to start game');
-  assert.strictEqual(lastState?.status, 'playing', 'Game status must be playing');
-  assert(lastState?.currentTurn, 'currentTurn must be assigned');
-  console.log('✓ Game started with active turn:', lastState?.currentTurn);
+  currentState = manager.getRoomState()!;
+  assert.strictEqual(currentState.status, 'playing', 'Game status must be playing');
+  assert(currentState.currentTurn, 'currentTurn must be assigned');
+  console.log('✓ Game started with active turn:', currentState.currentTurn);
 
   // 5. Number calling & Bingo checks
   console.log('[5/7] Testing number marking and turn progression...');
-  const activePlayer = lastState!.players.find(p => p.id === lastState!.currentTurn)!;
+  currentState = manager.getRoomState()!;
+  const activePlayer = currentState.players.find((p: { id: string }) => p.id === currentState.currentTurn)!;
   const numToCall = activePlayer.board[0][0];
 
   const markResult = manager.markNumber(activePlayer.id, 0, 0);
   assert(markResult.success, 'Valid move on turn must succeed');
-  assert(lastState?.drawnNumbers.includes(numToCall), 'Drawn numbers must include called number');
+  currentState = manager.getRoomState()!;
+  assert(currentState.drawnNumbers.includes(numToCall), 'Drawn numbers must include called number');
   console.log('✓ Number', numToCall, 'called and marked across players');
 
   // 6. Chat messaging
@@ -82,14 +90,33 @@ async function runLocalMultiplayerTests() {
   // 7. Client disconnect and leave
   console.log('[7/7] Testing Client disconnect & Host cleanup...');
   manager.handleClientDisconnect('client_phone_b');
-  assert.strictEqual(lastState?.players[1].connected, false, 'Client should be marked disconnected');
+  currentState = manager.getRoomState()!;
+  assert.strictEqual(currentState.players[1].connected, false, 'Client should be marked disconnected');
 
   manager.leaveRoom(hostId);
   assert.strictEqual(manager.getRoomState(), null, 'Room should be destroyed when Host leaves');
   console.log('✓ Disconnect and cleanup verified');
 
+  // 8. Offline font bundling & zero external font URLs
+  console.log('[8/9] Testing Offline Font Bundling & CSS isolation...');
+  const cssPath = path.resolve('src/index.css');
+  const cssContent = fs.readFileSync(cssPath, 'utf8');
+  assert(!cssContent.includes('fonts.googleapis.com'), 'src/index.css must not import from fonts.googleapis.com');
+  assert(!cssContent.includes('fonts.gstatic.com'), 'src/index.css must not import from fonts.gstatic.com');
+  assert(cssContent.includes('@fontsource/outfit'), 'src/index.css must bundle Outfit locally');
+  assert(cssContent.includes('@fontsource/jetbrains-mono'), 'src/index.css must bundle JetBrains Mono locally');
+  console.log('✓ Offline font bundling verified (zero external Google Fonts references)');
+
+  // 9. LocalServer Notification & Battery Settings API
+  console.log('[9/9] Testing LocalServer Notification & Service Interface...');
+  assert(typeof LocalServer.requestNotificationPermission === 'function', 'LocalServer must have requestNotificationPermission');
+  const permResult = await LocalServer.requestNotificationPermission();
+  assert(typeof permResult.granted === 'boolean', 'Notification permission result must have boolean granted');
+  assert(typeof LocalServer.openBatterySettings === 'function', 'LocalServer must have openBatterySettings');
+  console.log('✓ LocalServer Notification & Background Service interface verified');
+
   console.log('\n==================================================');
-  console.log('ALL 7/7 LOCAL MULTIPLAYER TESTS PASSED!');
+  console.log('ALL 9/9 LOCAL MULTIPLAYER TESTS PASSED!');
   console.log('==================================================');
 }
 

@@ -4,6 +4,7 @@ import { LocalServer, DiscoveredHost } from '../utils/localServer';
 import { Wifi, Plus, Search, ArrowLeft, RefreshCw, Smartphone, Laptop, Radio, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { sound } from '../utils/sound';
+import toast from 'react-hot-toast';
 
 export const LocalLobbyPage: React.FC = () => {
   const {
@@ -77,12 +78,28 @@ export const LocalLobbyPage: React.FC = () => {
     } catch {}
   };
 
-  const handleCreateLocalGame = () => {
+  const handleCreateLocalGame = async () => {
     sound.playPop();
     const cleanName = playerName.trim();
     if (!cleanName) {
       return setError('Please enter your nickname');
     }
+
+    // Android 13+ Notification Permission check before hosting (Task 1.6)
+    try {
+      if (LocalServer.requestNotificationPermission) {
+        const res = await LocalServer.requestNotificationPermission();
+        if (!res.granted) {
+          toast('Notification permission was not granted. The room will still run, but keep the app open for best performance.', {
+            icon: '⚠️',
+            duration: 4000
+          });
+        }
+      }
+    } catch {
+      // Best-effort check; continue without blocking
+    }
+
     startLocalHost(cleanName);
   };
 
@@ -314,6 +331,17 @@ export const LocalLobbyPage: React.FC = () => {
               >
                 <Plus size={20} className="text-arcade-amber" />
                 <span>Create &amp; Become Host</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playPop();
+                  LocalServer.openBatterySettings?.();
+                }}
+                className="w-full text-center text-[10px] font-mono opacity-60 hover:opacity-100 underline transition-opacity"
+              >
+                ⚡ Host Phone sleeping? Tap to exempt from battery optimization
               </button>
             </motion.div>
           )}

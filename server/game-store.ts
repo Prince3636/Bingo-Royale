@@ -133,14 +133,41 @@ export class RedisGameStateStore implements IGameStateStore {
     await this.client.sRem('bingo:active_rooms', roomId);
   }
 
+  /**
+   * Cleans up ghost room IDs whose TTL has expired in Redis.
+   */
+  public async pruneExpiredRooms(): Promise<string[]> {
+    const members = await this.client.sMembers('bingo:active_rooms');
+    const validRoomIds: string[] = [];
+    const expiredRoomIds: string[] = [];
+
+    await Promise.all(
+      Array.from(members).map(async (roomIdStr) => {
+        const id = String(roomIdStr);
+        const exists = await this.client.exists(`bingo:room:${id}`);
+        if (exists) {
+          validRoomIds.push(id);
+        } else {
+          expiredRoomIds.push(id);
+        }
+      })
+    );
+
+    if (expiredRoomIds.length > 0) {
+      await this.client.sRem('bingo:active_rooms', expiredRoomIds);
+      logger.info(`Pruned ${expiredRoomIds.length} expired ghost rooms from Redis active_rooms set`);
+    }
+
+    return validRoomIds;
+  }
+
   public async getRoomCount(): Promise<number> {
-    const card = await this.client.sCard('bingo:active_rooms');
-    return Number(card);
+    const validRooms = await this.pruneExpiredRooms();
+    return validRooms.length;
   }
 
   public async getAllRoomIds(): Promise<string[]> {
-    const members = await this.client.sMembers('bingo:active_rooms');
-    return Array.from(members).map(m => String(m));
+    return await this.pruneExpiredRooms();
   }
 
   public async savePlayerToken(roomId: string, playerId: string, token: string, ttlMs: number = 7200000): Promise<void> {

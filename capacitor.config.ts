@@ -6,8 +6,15 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   server: {
     androidScheme: 'https',
-    cleartext: true,
-    allowNavigation: ['*']
+    cleartext: false,
+    allowNavigation: [
+      '*.onrender.com',
+      '*.vercel.app',
+      'localhost',
+      '127.0.0.1',
+      '10.*',
+      '192.168.*'
+    ]
   },
   plugins: {
     SplashScreen: {
@@ -24,7 +31,7 @@ const config: CapacitorConfig = {
     }
   },
   android: {
-    allowMixedContent: true,
+    allowMixedContent: false,
     webContentsDebuggingEnabled: false
   }
 };

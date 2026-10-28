@@ -45,24 +45,17 @@ async function startServer() {
       return callback(null, true);
     }
 
-    // Allow wildcard or empty configuration in production
-    if (config.CLIENT_URL === '*' || parsedOrigins.includes('*') || parsedOrigins.length === 0) {
-      return callback(null, true);
-    }
-
-    // Development mode allows localhost
+    // Development mode allows localhost and local network origins
     if (!config.isProduction) {
-      if (origin.includes('localhost') || origin.includes('127.0.0.1')) {
+      if (origin.includes('localhost') || origin.includes('127.0.0.1') || origin.startsWith('http://192.168.') || origin.startsWith('http://10.')) {
+        return callback(null, true);
+      }
+      if (config.CLIENT_URL === '*' || parsedOrigins.includes('*')) {
         return callback(null, true);
       }
     }
 
-    // Allow Render and Vercel cloud hosting domains by default
-    if (origin.endsWith('.onrender.com') || origin.endsWith('.vercel.app')) {
-      return callback(null, true);
-    }
-
-    // Strict production check against allowed origins
+    // Strict production check against explicitly configured allowed origins
     if (parsedOrigins.length > 0 && parsedOrigins.includes(origin)) {
       return callback(null, true);
     }

@@ -1,14 +1,23 @@
 package com.bingoroyale.game;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.util.Log;
 
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import org.java_websocket.WebSocket;
 import org.java_websocket.handshake.ClientHandshake;
@@ -29,7 +38,15 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-@CapacitorPlugin(name = "BingoLocalServer")
+@CapacitorPlugin(
+    name = "BingoLocalServer",
+    permissions = {
+        @Permission(
+            strings = { Manifest.permission.POST_NOTIFICATIONS },
+            alias = "notifications"
+        )
+    }
+)
 public class BingoLocalServerPlugin extends Plugin {
     private static final String TAG = "BingoLocalServer";
     private static final int DEFAULT_WS_PORT = 8765;
@@ -87,6 +104,54 @@ public class BingoLocalServerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void requestNotificationPermission(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (getPermissionState("notifications") != PermissionState.GRANTED) {
+                requestPermissionForAlias("notifications", call, "notificationPermCallback");
+                return;
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("granted", true);
+        call.resolve(ret);
+    }
+
+    @PermissionCallback
+    private void notificationPermCallback(PluginCall call) {
+        boolean granted = getPermissionState("notifications") == PermissionState.GRANTED;
+        JSObject ret = new JSObject();
+        ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openBatterySettings(PluginCall call) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Intent intent = new Intent();
+                String packageName = getContext().getPackageName();
+                PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+                if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                    intent.setAction(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    intent.setData(Uri.parse("package:" + packageName));
+                    getActivity().startActivity(intent);
+                } else {
+                    intent.setAction(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    getActivity().startActivity(intent);
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("opened", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            Log.w(TAG, "Error opening battery settings: " + e.getMessage());
+            JSObject ret = new JSObject();
+            ret.put("opened", false);
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
     public void getLocalIp(PluginCall call) {
         String ip = findLocalIpAddress();
         boolean isHotspot = isHotspotIp(ip);
@@ -115,6 +180,9 @@ public class BingoLocalServerPlugin extends Plugin {
 
             startHostBeacon(localIp, port);
 
+            // Start Android ForegroundService with WakeLock and WifiLock for background hosting
+            BingoServerService.start(getContext(), currentRoomCode, port);
+
             JSObject ret = new JSObject();
             ret.put("success", true);
             ret.put("ip", localIp);
@@ -139,6 +207,10 @@ public class BingoLocalServerPlugin extends Plugin {
         if (call.hasOption("roomCode")) {
             currentRoomCode = call.getString("roomCode", currentRoomCode);
         }
+
+        // Update foreground notification with latest player count
+        BingoServerService.update(getContext(), currentRoomCode, currentPlayers, maxPlayers);
+
         JSObject ret = new JSObject();
         ret.put("success", true);
         call.resolve(ret);
@@ -154,6 +226,9 @@ public class BingoLocalServerPlugin extends Plugin {
 
     private synchronized void stopServerInternal() {
         stopHostBeacon();
+        // Stop foreground service and release WakeLock / WifiLock
+        BingoServerService.stop(getContext());
+
         if (wsServer != null) {
             try {
                 wsServer.stop(1000);
