@@ -4,9 +4,12 @@ import { LocalServer, DiscoveredHost } from '../utils/localServer';
 import { Wifi, Plus, Search, ArrowLeft, RefreshCw, Smartphone, Laptop, Radio, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { sound } from '../utils/sound';
+import { isNative } from '../utils/mobile';
 import toast from 'react-hot-toast';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export const LocalLobbyPage: React.FC = () => {
+  const { t } = useLanguage();
   const {
     playerName,
     setPlayerName,
@@ -131,7 +134,7 @@ export const LocalLobbyPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-bg-base p-4 sm:p-6 font-sans relative overflow-x-hidden select-none">
+    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-bg-base p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] font-sans relative overflow-x-hidden select-none">
       {/* Background Ambient Glows */}
       <div className="absolute top-1/4 -left-20 w-72 h-72 bg-arcade-purple/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 -right-20 w-72 h-72 bg-arcade-amber/15 rounded-full blur-3xl pointer-events-none" />
@@ -150,24 +153,35 @@ export const LocalLobbyPage: React.FC = () => {
             className="p-2 rounded-xl border-2 border-fg-base hover:bg-black/5 dark:hover:bg-white/5 active:scale-95 transition-all flex items-center gap-1.5 text-xs font-mono font-bold"
           >
             <ArrowLeft size={16} />
-            <span>Modes</span>
+            <span>{t('modesBack')}</span>
           </button>
 
           <div className="text-right">
             <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-arcade-amber flex items-center gap-1 justify-end">
               <Radio size={12} className="animate-pulse" />
-              <span>Offline LAN</span>
+              <span>{t('offlineLanTag')}</span>
             </span>
             <h2 className="text-base sm:text-lg font-black uppercase italic tracking-tight text-fg-base">
-              Local Multiplayer
+              {t('localMultiplayerTitle')}
             </h2>
           </div>
         </div>
 
+        {/* HTTPS Web Security Notice */}
+        {!isNative && typeof window !== 'undefined' && window.location.protocol === 'https:' && (
+          <div className="mb-4 p-2.5 rounded-xl bg-arcade-amber/15 border-2 border-arcade-amber/40 text-[11px] font-mono text-fg-base flex items-start gap-2">
+            <span className="text-sm shrink-0">💡</span>
+            <div>
+              <span className="font-bold uppercase text-arcade-amber block">Browser Notice:</span>
+              <span>Web browsers block local LAN connections on HTTPS websites due to mixed-content security. For offline local play, use the Android APK.</span>
+            </div>
+          </div>
+        )}
+
         {/* Nickname Input Field */}
         <div className="mb-4">
           <label className="block text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 mb-1">
-            Your Nickname
+            {t('yourNickname')}
           </label>
           <input
             type="text"
@@ -190,7 +204,7 @@ export const LocalLobbyPage: React.FC = () => {
                 : 'text-fg-base opacity-70 hover:opacity-100'
             }`}
           >
-            Find Games
+            {t('findGamesTab')}
           </button>
           <button
             type="button"
@@ -201,7 +215,7 @@ export const LocalLobbyPage: React.FC = () => {
                 : 'text-fg-base opacity-70 hover:opacity-100'
             }`}
           >
-            Host Game
+            {t('hostGameTab')}
           </button>
           <button
             type="button"
@@ -212,7 +226,7 @@ export const LocalLobbyPage: React.FC = () => {
                 : 'text-fg-base opacity-70 hover:opacity-100'
             }`}
           >
-            Direct IP
+            {t('directIpTab')}
           </button>
         </div>
 
@@ -239,10 +253,10 @@ export const LocalLobbyPage: React.FC = () => {
                   {isScanning ? (
                     <>
                       <RefreshCw size={13} className="animate-spin text-arcade-amber" />
-                      <span>Scanning Wi-Fi / Hotspot...</span>
+                      <span>{t('scanningWifi')}</span>
                     </>
                   ) : (
-                    <span>Available Local Hosts</span>
+                    <span>{t('availableHosts')}</span>
                   )}
                 </span>
                 <button
@@ -250,7 +264,7 @@ export const LocalLobbyPage: React.FC = () => {
                   onClick={startScanning}
                   className="px-2 py-1 rounded bg-black/5 dark:bg-white/10 hover:bg-black/10 text-[11px] font-bold"
                 >
-                  Rescan
+                  {t('rescanBtn')}
                 </button>
               </div>
 
@@ -258,7 +272,7 @@ export const LocalLobbyPage: React.FC = () => {
                 <div className="p-6 rounded-xl border-2 border-dashed border-card-border text-center space-y-2">
                   <Wifi size={28} className="mx-auto opacity-30 text-arcade-amber animate-pulse" />
                   <p className="text-xs font-mono opacity-70">
-                    No local games found yet on this Wi-Fi or Hotspot.
+                    {t('noLocalGames')}
                   </p>
                   <p className="text-[11px] font-mono text-arcade-amber opacity-90">
                     Ask Player 1 to tap <strong>"Host Game"</strong> or connect to their Mobile Hotspot!
@@ -330,7 +344,7 @@ export const LocalLobbyPage: React.FC = () => {
                 className="w-full py-4 px-5 bg-fg-base text-bg-base font-black text-base uppercase tracking-wider rounded-xl arcade-shadow hover:scale-[1.01] active:translate-y-0.5 transition-all flex items-center justify-center gap-2"
               >
                 <Plus size={20} className="text-arcade-amber" />
-                <span>Create &amp; Become Host</span>
+                <span>{t('startHostBtn')}</span>
               </button>
 
               <button
@@ -358,7 +372,7 @@ export const LocalLobbyPage: React.FC = () => {
             >
               <div>
                 <label className="block text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 mb-1">
-                  Host Device IP Address
+                  {t('hostIpLabel')}
                 </label>
                 <input
                   type="text"
@@ -377,7 +391,7 @@ export const LocalLobbyPage: React.FC = () => {
                 className="w-full py-3.5 px-4 bg-arcade-amber text-black font-black uppercase tracking-wider text-sm rounded-xl border-2 border-fg-base arcade-shadow hover:brightness-105 active:scale-95 transition-all flex items-center justify-center gap-2"
               >
                 <Wifi size={18} />
-                <span>Connect to Host IP</span>
+                <span>{t('connectDirectBtn')}</span>
               </button>
             </motion.form>
           )}

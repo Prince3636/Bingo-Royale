@@ -2,27 +2,233 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useGame } from '../contexts/GameContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { motion, AnimatePresence } from 'motion/react';
-import { Send, Trophy, MessageSquare, LogOut, Sparkles, X, History, Clock, Volume2, VolumeX, Sun, Moon } from 'lucide-react';
+import { Send, Trophy, MessageSquare, LogOut, Sparkles, X, History, Clock, Volume2, VolumeX, Sun, Moon, Share2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { sound } from '../utils/sound';
+import { triggerConfetti } from '../utils/confetti';
+import { countMarkedCells } from '../utils/bingo';
+import { statsManager, PlayerStats, getLevelInfo } from '../utils/stats';
+import { achievementManager } from '../utils/achievements';
+import { useLanguage } from '../contexts/LanguageContext';
+import { shareOrDownloadVictoryCard } from '../utils/victoryCard';
+
+interface TurnTimerBadgeProps {
+  turnDeadline?: number;
+  status: string;
+  isMyTurn: boolean;
+  playerName?: string;
+  maxSeconds?: number;
+}
+
+const TurnTimerBadge = React.memo(function TurnTimerBadge({
+  turnDeadline,
+  status,
+  isMyTurn,
+  playerName,
+  maxSeconds = 15
+}: TurnTimerBadgeProps) {
+  const [timeLeft, setTimeLeft] = useState<number>(maxSeconds);
+  const lastTickSecondRef = useRef<number>(-1);
+
+  useEffect(() => {
+    lastTickSecondRef.current = -1;
+    if (!turnDeadline || status !== 'playing') return;
+
+    const updateTimer = () => {
+      const remainingMs = turnDeadline - Date.now();
+      const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
+      setTimeLeft(seconds);
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 200);
+    return () => clearInterval(interval);
+  }, [turnDeadline, status]);
+
+  const lowThreshold = maxSeconds <= 5 ? 2 : 5;
+  const isLowTime = timeLeft <= lowThreshold;
+
+  useEffect(() => {
+    if (isMyTurn && isLowTime && timeLeft > 0 && lastTickSecondRef.current !== timeLeft) {
+      lastTickSecondRef.current = timeLeft;
+      sound.playTick(timeLeft <= 3);
+    }
+  }, [isMyTurn, isLowTime, timeLeft]);
+
+  return (
+    <div 
+      id="turn-timer"
+      className={`flex items-center gap-1 px-2 py-1.5 rounded-xl border-2 font-mono font-black text-xs transition-colors ${
+        isLowTime 
+          ? 'border-arcade-crimson bg-arcade-crimson/15 text-arcade-crimson animate-pulse' 
+          : 'border-card-border bg-panel text-fg-base'
+      }`}
+      title={isMyTurn ? "Your turn timer" : `${playerName || 'Current player'}'s turn timer`}
+    >
+      <Clock size={13} className={isLowTime ? 'text-arcade-crimson animate-spin' : 'opacity-60'} />
+      <span>{timeLeft}s</span>
+    </div>
+  );
+});
+
+interface BingoCellProps {
+  rIdx: number;
+  cIdx: number;
+  num: number;
+  isMarked: boolean;
+  isDrawn: boolean;
+  isMyTurn: boolean;
+  isLastDrawn: boolean;
+  isFocused: boolean;
+  theme?: string;
+  onCellClick: (r: number, c: number, num: number, canMark: boolean) => void;
+  onFocusCell: (r: number, c: number) => void;
+}
+
+const THEME_ACCENTS: Record<string, { border: string; ring: string; bg: string }> = {
+  amber: { border: 'border-arcade-amber', ring: 'ring-arcade-amber', bg: 'bg-arcade-amber/25' },
+  cyberpunk: { border: 'border-purple-500', ring: 'ring-pink-500', bg: 'bg-purple-500/25' },
+  emerald: { border: 'border-emerald-500', ring: 'ring-emerald-400', bg: 'bg-emerald-500/25' },
+  ocean: { border: 'border-cyan-500', ring: 'ring-cyan-400', bg: 'bg-cyan-500/25' }
+};
+
+const BingoCell = React.memo(function BingoCell({
+  rIdx,
+  cIdx,
+  num,
+  isMarked,
+  isDrawn,
+  isMyTurn,
+  isLastDrawn,
+  isFocused,
+  theme = 'amber',
+  onCellClick,
+  onFocusCell,
+}: BingoCellProps) {
+  const canMark = !isMarked && (isDrawn || isMyTurn);
+  const accent = THEME_ACCENTS[theme] || THEME_ACCENTS.amber;
+
+  return (
+    <button
+      role="gridcell"
+      aria-selected={isMarked}
+      aria-label={`Number ${num}${isMarked ? ', Marked' : isDrawn ? ', Called and ready to mark' : isMyTurn ? ', Your turn to call' : ', Unmarked'}`}
+      onClick={() => {
+        onFocusCell(rIdx, cIdx);
+        onCellClick(rIdx, cIdx, num, canMark);
+      }}
+      disabled={!canMark}
+      className={`
+        aspect-square rounded-xl border-2 flex items-center justify-center font-black text-sm sm:text-xl transition-all relative overflow-hidden select-none
+        ${isMarked 
+          ? 'bg-panel border-card-border text-fg-base cursor-default shadow-inner' 
+          : !isMarked && isDrawn
+          ? `${accent.bg} ${accent.border} text-fg-base ring-2 ${accent.ring} ring-offset-1 font-black animate-pulse cursor-pointer hover:scale-105 active:scale-95` 
+          : !isMarked && isMyTurn
+          ? `bg-panel border-fg-base text-fg-base hover:${accent.border} cursor-pointer hover:scale-105 active:scale-95 arcade-shadow-sm` 
+          : 'bg-panel border-card-border text-fg-base/70 cursor-not-allowed opacity-80'
+        }
+        ${isLastDrawn && !isMarked ? `glow-amber scale-105 ring-2 ${accent.ring}` : ''}
+        ${isFocused ? `outline-none ring-3 ${accent.ring} ring-offset-2 z-10` : ''}
+      `}
+    >
+      <span className={`z-0 ${isMarked ? 'opacity-50 font-bold' : ''}`}>{num}</span>
+
+      {isMarked && (
+        <motion.div 
+          initial={{ scale: 0 }}
+          animate={{ scale: 1 }}
+          transition={{ duration: 0.15 }}
+          className="absolute inset-0 flex items-center justify-center pointer-events-none p-1 sm:p-2 z-10"
+        >
+          <div className="relative w-full h-full flex items-center justify-center">
+            <div className="w-full h-0.5 sm:h-1 bg-red-500 rotate-45 rounded-full absolute shadow-sm" />
+            <div className="w-full h-0.5 sm:h-1 bg-red-500 -rotate-45 rounded-full absolute shadow-sm" />
+          </div>
+        </motion.div>
+      )}
+
+      {!isMarked && isDrawn && (
+        <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-arcade-amber animate-ping z-10" />
+      )}
+    </button>
+  );
+});
 
 export const GamePage: React.FC = () => {
-  const { gameState, messages, sendMessage, markNumber, socket, playerId, leaveRoom, resetRoom, showNotification } = useGame();
+  const { gameState, messages, sendMessage, markNumber, socket, playerId, leaveRoom, resetRoom, showNotification, latencyMs, boardTheme } = useGame();
   const { isDark, toggleTheme } = useTheme();
+  const { lang, toggleLang, t } = useLanguage();
   const [isMuted, setIsMuted] = useState(() => sound.getMuted());
   const [chatText, setChatText] = useState('');
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [lastReadMessageCount, setLastReadMessageCount] = useState(0);
-  const [timeLeft, setTimeLeft] = useState<number>(15);
   const [focusedCell, setFocusedCell] = useState<{ r: number; c: number }>({ r: 2, c: 2 });
   const chatEndRef = useRef<HTMLDivElement>(null);
   const prevTurnRef = useRef<string | null>(null);
   const prevDrawnCountRef = useRef<number>(0);
+  const hasRecordedMatchRef = useRef<boolean>(false);
+  const [playerStats, setPlayerStats] = useState<PlayerStats>(() => statsManager.get());
+  const [lastXpEarned, setLastXpEarned] = useState<number>(0);
+  const [isSharingCard, setIsSharingCard] = useState<boolean>(false);
+  const [historyTab, setHistoryTab] = useState<'pool' | 'sequence'>('pool');
+  const [floatingReactions, setFloatingReactions] = useState<Array<{ id: string; emoji: string; xPercent: number; speed: number }>>([]);
+  const [secondsRemaining, setSecondsRemaining] = useState<number>(15);
 
   const myPlayer = gameState?.players.find(p => p.id === playerId || (socket?.id && p.socketId === socket.id));
   const isMyTurn = !!(myPlayer && gameState?.currentTurn === myPlayer.id);
   const currentPlayer = gameState?.players.find(p => p.id === gameState?.currentTurn);
+
+  // Track remaining seconds for danger screen border glow
+  useEffect(() => {
+    if (!gameState?.turnDeadline || gameState.status !== 'playing') {
+      setSecondsRemaining(15);
+      return;
+    }
+    const update = () => {
+      const remainingMs = gameState.turnDeadline! - Date.now();
+      setSecondsRemaining(Math.max(0, Math.ceil(remainingMs / 1000)));
+    };
+    update();
+    const interval = setInterval(update, 250);
+    return () => clearInterval(interval);
+  }, [gameState?.turnDeadline, gameState?.status]);
+
+  const maxTurnSeconds = gameState?.turnTimeLimitSeconds || 15;
+  const isDangerTime = isMyTurn && secondsRemaining <= (maxTurnSeconds <= 5 ? 2 : 4) && secondsRemaining > 0;
+
+  // Floating reactions trigger (Live Stream effect)
+  const triggerFloatingReaction = (rawText: string) => {
+    const match = rawText.match(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/u);
+    const emoji = match ? match[0] : '🔥';
+    const now = Date.now();
+    const newItems = Array.from({ length: 4 }).map((_, i) => ({
+      id: `${now}-${i}-${Math.random()}`,
+      emoji,
+      xPercent: 65 + (Math.random() * 25 - 10),
+      speed: 1.6 + Math.random() * 0.7
+    }));
+
+    setFloatingReactions(prev => [...prev.slice(-12), ...newItems]);
+    sound.playPop();
+
+    setTimeout(() => {
+      setFloatingReactions(prev => prev.filter(item => !newItems.some(n => n.id === item.id)));
+    }, 2400);
+  };
+
+  // Trigger floating reaction when receiving incoming chat messages containing emojis
+  const prevMsgCountRef = useRef<number>(messages.length);
+  useEffect(() => {
+    if (messages.length > prevMsgCountRef.current) {
+      const lastMsg = messages[messages.length - 1];
+      if (lastMsg && /[\p{Emoji_Presentation}\p{Extended_Pictographic}]/u.test(lastMsg.text)) {
+        triggerFloatingReaction(lastMsg.text);
+      }
+    }
+    prevMsgCountRef.current = messages.length;
+  }, [messages]);
 
   // Keyboard navigation for Bingo grid (Arrow Keys + Space/Enter)
   useEffect(() => {
@@ -70,21 +276,6 @@ export const GamePage: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [focusedCell, gameState?.status, gameState?.drawnNumbers, isMyTurn, myPlayer]);
 
-  // Synchronized countdown timer driven by authoritative server turnDeadline (Requirements 18, 21, 33)
-  useEffect(() => {
-    if (!gameState?.turnDeadline || gameState.status !== 'playing') return;
-
-    const updateTimer = () => {
-      const remainingMs = gameState.turnDeadline! - Date.now();
-      const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
-      setTimeLeft(seconds);
-    };
-
-    updateTimer();
-    const interval = setInterval(updateTimer, 200);
-    return () => clearInterval(interval);
-  }, [gameState?.turnDeadline, gameState?.turnId, gameState?.status]);
-
   // Sound triggers on turn changes and number draws
   useEffect(() => {
     if (gameState?.status === 'playing') {
@@ -103,13 +294,43 @@ export const GamePage: React.FC = () => {
   useEffect(() => {
     if (gameState?.winner) {
       sound.playVictory();
+      triggerConfetti(gameState.status === 'finished' ? 5000 : 3000);
+      if (gameState.winner.id === myPlayer?.id) {
+        achievementManager.unlock('first_win');
+      }
       if (gameState.status === 'finished' && gameState.overallWinner) {
         showNotification('🏆 CHAMPION!', `${gameState.overallWinner.name} won the championship with ${gameState.overallWinner.score} wins!`, 12000);
       } else {
         showNotification('🎉 BINGO!', `${gameState.winner.name} won this round!`, 8000);
       }
     }
-  }, [gameState?.status, gameState?.winner?.id]);
+  }, [gameState?.status, gameState?.winner?.id, myPlayer?.id]);
+
+  // Track career stats & achievements automatically when a match finishes
+  useEffect(() => {
+    if (gameState?.status === 'finished' && gameState.overallWinner && !hasRecordedMatchRef.current) {
+      hasRecordedMatchRef.current = true;
+      const isWinner = gameState.overallWinner.id === myPlayer?.id;
+      const updated = statsManager.recordMatch(isWinner, myPlayer?.completedLines || 0);
+      setPlayerStats(updated);
+      setLastXpEarned(updated.xpEarned);
+
+      if (isWinner) {
+        if (updated.currentStreak >= 3) {
+          achievementManager.unlock('win_streak_3');
+        }
+        const botCount = gameState.players.filter(p => p.isBot).length;
+        if (botCount >= 2) {
+          achievementManager.unlock('bot_slayer');
+        }
+        if (gameState.targetRounds > 1) {
+          achievementManager.unlock('champion');
+        }
+      }
+    } else if (gameState?.status === 'playing') {
+      hasRecordedMatchRef.current = false;
+    }
+  }, [gameState?.status, gameState?.overallWinner?.id, myPlayer?.id, myPlayer?.completedLines, gameState?.players, gameState?.targetRounds]);
 
   useEffect(() => {
     if (isChatOpen) {
@@ -132,31 +353,49 @@ export const GamePage: React.FC = () => {
   const handleCellClick = (r: number, c: number, num: number, canMark: boolean) => {
     if (!canMark) return;
     sound.playPop();
+
+    // Check Speed Demon achievement (< 2s on turn)
+    if (isMyTurn && gameState.turnStartedAt) {
+      const elapsed = Date.now() - gameState.turnStartedAt;
+      if (elapsed < 2000) {
+        achievementManager.unlock('speed_demon');
+      }
+    }
+
+    // Check Double Diagonal achievement
+    if (myPlayer?.marked) {
+      const d1 = [0,1,2,3,4].every(i => myPlayer.marked[i][i] || (r === i && c === i));
+      const d2 = [0,1,2,3,4].every(i => myPlayer.marked[i][4 - i] || (r === i && c === 4 - i));
+      if (d1 && d2) {
+        achievementManager.unlock('double_diagonal');
+      }
+    }
+
     markNumber(r, c);
   };
 
   const confirmExit = () => {
     sound.playPop();
-    toast.custom((t) => (
-      <div className={`${t.visible ? 'animate-enter' : 'animate-leave'} max-w-sm w-full bg-panel border-3 border-fg-base arcade-shadow-lg p-5 rounded-2xl`}>
+    toast.custom((toastItem) => (
+      <div className={`${toastItem.visible ? 'animate-enter' : 'animate-leave'} max-w-sm w-full bg-panel border-3 border-fg-base arcade-shadow-lg p-5 rounded-2xl`}>
         <h3 className="text-base font-black uppercase italic tracking-wider text-fg-base mb-1.5 border-b-2 border-card-border pb-2">
-          Quit Match?
+          {t('quitConfirmTitle')}
         </h3>
         <p className="text-xs font-mono text-fg-base opacity-75 mb-4">
-          Are you sure you want to quit? You will forfeit your spot in this match.
+          {t('quitConfirmDesc')}
         </p>
         <div className="flex gap-2">
           <button 
-            onClick={() => toast.dismiss(t.id)} 
+            onClick={() => toast.dismiss(toastItem.id)} 
             className="flex-1 py-2.5 px-3 rounded-lg border-2 border-fg-base font-bold uppercase text-xs hover:bg-black/5 dark:hover:bg-white/5"
           >
-            Stay
+            {t('stayBtn')}
           </button>
           <button 
-            onClick={() => { toast.dismiss(t.id); leaveRoom(); }} 
+            onClick={() => { toast.dismiss(toastItem.id); leaveRoom(); }} 
             className="flex-1 py-2.5 px-3 rounded-lg bg-arcade-crimson text-white border-2 border-fg-base font-bold uppercase text-xs hover:opacity-90"
           >
-            Quit
+            {t('quitBtn')}
           </button>
         </div>
       </div>
@@ -170,23 +409,58 @@ export const GamePage: React.FC = () => {
   const recentDrawnNumbers = [...gameState.drawnNumbers].reverse().slice(0, 8);
 
   return (
-    <div className="h-[100dvh] max-h-[100dvh] bg-bg-base text-fg-base flex flex-col font-sans overflow-hidden select-none">
+    <div className="h-[100dvh] max-h-[100dvh] bg-bg-base text-fg-base flex flex-col font-sans overflow-hidden select-none relative">
+      {/* Screen Edge Danger Vignette for Last 4 Seconds of Turn */}
+      {isDangerTime && (
+        <div className="pointer-events-none fixed inset-0 border-4 sm:border-8 border-red-500/50 shadow-[inset_0_0_30px_rgba(239,68,68,0.35)] animate-pulse z-50 transition-opacity" />
+      )}
+
+      {/* Floating Reactions Container (Live Stream Effect) */}
+      <div className="fixed inset-0 pointer-events-none z-50 overflow-hidden">
+        <AnimatePresence>
+          {floatingReactions.map(r => (
+            <motion.div
+              key={r.id}
+              initial={{ opacity: 1, scale: 0.6, y: '90vh', x: `${r.xPercent}vw` }}
+              animate={{ 
+                opacity: [1, 1, 0], 
+                scale: [0.8, 1.4, 1.2], 
+                y: '40vh',
+                x: `${r.xPercent + (Math.random() * 8 - 4)}vw`
+              }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: r.speed, ease: 'easeOut' }}
+              className="absolute text-2xl sm:text-3xl select-none filter drop-shadow-md"
+            >
+              {r.emoji}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
       {/* 1. Sleek Compact Header */}
-      <header className="shrink-0 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 py-2 flex items-center justify-between z-30">
+      <header className="shrink-0 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] flex items-center justify-between z-30">
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-arcade-amber border-2 border-fg-base flex items-center justify-center font-black text-black text-xs sm:text-sm">
             B
           </div>
           <div>
             <h1 className="text-sm sm:text-base font-black italic uppercase tracking-tight leading-none">
-              Bingo Royale
+              {t('appName')}
             </h1>
             <div className="flex items-center gap-1.5 text-[10px] font-mono opacity-60">
               <span>RM: {gameState.roomId}</span>
               <span>•</span>
               <span className="font-bold text-arcade-amber">
-                Round {gameState.currentRound}/{gameState.targetRounds}
+                {t('roundLabel')} {gameState.currentRound}/{gameState.targetRounds}
               </span>
+              {latencyMs !== null && (
+                <>
+                  <span>•</span>
+                  <span className={`font-bold ${latencyMs < 100 ? 'text-emerald-500' : latencyMs < 250 ? 'text-amber-500' : 'text-red-500'}`}>
+                    {latencyMs}ms
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -201,8 +475,17 @@ export const GamePage: React.FC = () => {
             title="Drawn Numbers History"
           >
             <History size={13} />
-            <span className="hidden xs:inline">Drawn:</span>
+            <span className="hidden xs:inline">{t('drawnBtn')}</span>
             <span>{gameState.drawnNumbers.length}</span>
+          </button>
+
+          <button
+            onClick={() => { sound.playPop(); toggleLang(); }}
+            className="h-7 sm:h-8 px-2 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base font-mono font-black text-[11px] cursor-pointer"
+            title="Switch Language"
+            aria-label="Toggle Language"
+          >
+            {lang === 'en' ? 'हिं' : 'EN'}
           </button>
 
           <button
@@ -232,7 +515,7 @@ export const GamePage: React.FC = () => {
             title="Quit Match"
           >
             <LogOut size={13} />
-            <span className="hidden xs:inline">Quit</span>
+            <span className="hidden xs:inline">{t('quitBtn')}</span>
           </button>
         </div>
       </header>
@@ -270,7 +553,7 @@ export const GamePage: React.FC = () => {
                         <div className={`w-7 h-7 rounded-lg border-2 border-fg-base flex items-center justify-center font-black text-xs ${
                           p.isBot ? 'bg-panel text-fg-base' : 'bg-arcade-amber text-black'
                         }`}>
-                          {p.name[0].toUpperCase()}
+                          {p.avatar || (p.isBot ? '🤖' : p.name[0].toUpperCase())}
                         </div>
                         <div className="min-w-0">
                           <span className={`text-xs font-bold uppercase truncate block ${isMe ? 'text-arcade-amber' : ''}`}>
@@ -331,15 +614,85 @@ export const GamePage: React.FC = () => {
                 <Trophy size={36} />
               </div>
               <div className="inline-block px-3 py-1 rounded-full bg-arcade-amber/20 text-arcade-amber font-mono text-xs font-bold uppercase mb-2">
-                Match Complete
+                {t('matchComplete')}
               </div>
-              <h2 className="text-2xl sm:text-4xl font-black uppercase italic tracking-tight mb-1">
-                {gameState.overallWinner.name} Wins!
+              <h2 className="text-2xl sm:text-4xl font-black uppercase italic tracking-tight mb-1 flex items-center justify-center gap-2">
+                <span>{gameState.overallWinner.avatar || '👑'}</span>
+                <span>{gameState.overallWinner.name} {t('winsSuffix')}</span>
               </h2>
-              <p className="text-xs font-mono opacity-70 mb-6">
+              <p className="text-xs font-mono opacity-70 mb-4">
                 Championship Winner with {gameState.overallWinner.score} Total Wins
               </p>
+
+              {/* Career Stats, XP & Level Card */}
+              {(() => {
+                const levelInfo = getLevelInfo(playerStats.xp);
+                return (
+                  <div className="mb-5 p-3 rounded-xl bg-panel-subtle border border-card-border font-mono text-center space-y-2">
+                    <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-card-border/60">
+                      <span className="font-black uppercase text-fg-base">
+                        {levelInfo.badge} Lv.{levelInfo.level} {levelInfo.tier}
+                      </span>
+                      {lastXpEarned > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-500 font-black">
+                          +{lastXpEarned} XP
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <div className="text-[9px] opacity-60 uppercase font-bold">Wins</div>
+                        <div className="font-black text-sm text-arcade-amber">{playerStats.matchesWon}/{playerStats.matchesPlayed}</div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] opacity-60 uppercase font-bold">Daily</div>
+                        <div className="font-black text-sm text-sky-500">{playerStats.dailyStreak}d 📅</div>
+                      </div>
+                      <div>
+                        <div className="text-[9px] opacity-60 uppercase font-bold">Lines</div>
+                        <div className="font-black text-sm text-fg-base">{playerStats.linesCompleted} 🎯</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="flex flex-col gap-2.5">
+                {gameState.overallWinner.id === myPlayer?.id && (
+                  <button
+                    type="button"
+                    disabled={isSharingCard}
+                    onClick={async () => {
+                      sound.playPop();
+                      setIsSharingCard(true);
+                      const variantLabel =
+                        gameState.gameVariant === 'blitz'
+                          ? 'Speed Blitz 5s'
+                          : gameState.gameVariant === 'blackout'
+                          ? 'Blackout 25'
+                          : 'Classic 5x5';
+                      const res = await shareOrDownloadVictoryCard({
+                        playerName: myPlayer.name,
+                        avatar: myPlayer.avatar || '👑',
+                        levelInfo: getLevelInfo(playerStats.xp),
+                        wins: playerStats.matchesWon,
+                        dailyStreak: playerStats.dailyStreak,
+                        variantLabel,
+                      });
+                      setIsSharingCard(false);
+                      if (res === 'downloaded') {
+                        toast.success('Victory Card saved as PNG!', { id: 'victory-card' });
+                      } else if (res === 'failed') {
+                        toast.error('Could not generate Victory Card.');
+                      }
+                    }}
+                    className="w-full py-3 bg-emerald-600 text-white font-black uppercase tracking-wider rounded-xl border-2 border-fg-base arcade-shadow hover:bg-emerald-500 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Share2 size={17} />
+                    <span>{isSharingCard ? 'Creating Card...' : 'Share Victory Card 📸'}</span>
+                  </button>
+                )}
+
                 {myPlayer?.isHost ? (
                   <button 
                     onClick={() => {
@@ -349,18 +702,18 @@ export const GamePage: React.FC = () => {
                     className="w-full py-3.5 bg-arcade-amber text-black font-black uppercase tracking-wider rounded-xl arcade-shadow hover:scale-[1.01] active:translate-y-0.5 transition-all flex items-center justify-center gap-2"
                   >
                     <Sparkles size={18} />
-                    <span>Play Again (Clear & Reset)</span>
+                    <span>{t('playAgainBtn')}</span>
                   </button>
                 ) : (
                   <div className="py-2.5 px-3 rounded-xl bg-black/5 dark:bg-white/5 border border-card-border font-mono text-xs opacity-75">
-                    Waiting for host to start a new match...
+                    {t('waitingHostReset')}
                   </div>
                 )}
                 <button 
                   onClick={leaveRoom}
                   className="w-full py-3 bg-panel border-2 border-fg-base text-fg-base font-bold uppercase tracking-wider rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-all"
                 >
-                  Leave Room
+                  {t('leaveRoomEndBtn')}
                 </button>
               </div>
             </motion.div>
@@ -368,24 +721,31 @@ export const GamePage: React.FC = () => {
             <>
               {/* Compact Unified Game HUD (Mobile & Desktop) */}
               <div className="w-full max-w-[360px] sm:max-w-[420px] bg-panel border-2 border-fg-base rounded-2xl p-2.5 sm:p-3 arcade-shadow flex items-center justify-between gap-2.5 shrink-0">
-                {/* 3D Glossy Arcade Bingo Ball */}
+                {/* 3D Glossy Arcade Bingo Ball with Spring Bounce */}
                 <div className="flex items-center gap-2.5 shrink-0">
-                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br from-amber-300 via-arcade-amber to-amber-600 border-2 border-fg-base flex flex-col items-center justify-center text-black font-black arcade-shadow-sm shrink-0">
+                  <motion.div 
+                    key={lastDrawnNumber ?? 'none'}
+                    initial={{ scale: 0.5, rotate: -30, opacity: 0 }}
+                    animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                    transition={{ type: 'spring', damping: 12, stiffness: 220 }}
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br from-amber-300 via-arcade-amber to-amber-600 border-2 border-fg-base flex flex-col items-center justify-center text-black font-black arcade-shadow-sm shrink-0"
+                  >
                     <span className="text-[7px] sm:text-[8px] font-mono uppercase tracking-widest opacity-80 font-black">BALL</span>
                     <span className="text-xl sm:text-2xl font-mono leading-none tracking-tight">
                       {lastDrawnNumber !== null ? lastDrawnNumber : '--'}
                     </span>
-                  </div>
+                  </motion.div>
 
                   <div className="min-w-0">
-                    <div className="text-[9px] font-mono uppercase opacity-60 font-bold">Current Turn</div>
+                    <div className="text-[9px] font-mono uppercase opacity-60 font-bold">{t('currentTurnLabel')}</div>
                     <div className="flex items-center gap-1.5">
+                      <span className="text-sm select-none">{currentPlayer?.avatar || (currentPlayer?.isBot ? '🤖' : '👤')}</span>
                       <span className="font-black uppercase text-xs sm:text-sm truncate max-w-[100px] sm:max-w-[130px]">
                         {currentPlayer?.name}
                       </span>
                       {isMyTurn && (
                         <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-arcade-amber text-black uppercase animate-pulse">
-                          YOU
+                          {t('youBadge')}
                         </span>
                       )}
                     </div>
@@ -394,18 +754,13 @@ export const GamePage: React.FC = () => {
 
                 {/* Turn Action Badge & Server-Authoritative Turn Timer */}
                 <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                  <div 
-                    id="turn-timer"
-                    className={`flex items-center gap-1 px-2 py-1.5 rounded-xl border-2 font-mono font-black text-xs transition-colors ${
-                      timeLeft <= 5 
-                        ? 'border-arcade-crimson bg-arcade-crimson/15 text-arcade-crimson animate-pulse' 
-                        : 'border-card-border bg-panel text-fg-base'
-                    }`}
-                    title={isMyTurn ? "Your turn timer" : `${currentPlayer?.name || 'Current player'}'s turn timer`}
-                  >
-                    <Clock size={13} className={timeLeft <= 5 ? 'text-arcade-crimson animate-spin' : 'opacity-60'} />
-                    <span>{timeLeft}s</span>
-                  </div>
+                  <TurnTimerBadge 
+                    turnDeadline={gameState.turnDeadline} 
+                    status={gameState.status} 
+                    isMyTurn={isMyTurn} 
+                    playerName={currentPlayer?.name}
+                    maxSeconds={gameState.turnTimeLimitSeconds || 15}
+                  />
 
                   {isMyTurn ? (
                     <motion.div 
@@ -462,11 +817,22 @@ export const GamePage: React.FC = () => {
                   {/* Progress Header above B-I-N-G-O letters */}
                   <div className="flex items-center justify-between px-0.5 mb-2">
                     <span className="text-[10px] sm:text-xs font-mono font-bold uppercase tracking-wider text-arcade-amber flex items-center gap-1">
-                      <Sparkles size={12} /> BINGO PROGRESS:
+                      <Sparkles size={12} />
+                      {gameState.gameVariant === 'blitz'
+                        ? '⚡ SPEED BLITZ (5s)'
+                        : gameState.gameVariant === 'blackout'
+                        ? '⬛ BLACKOUT (FULL HOUSE)'
+                        : 'BINGO PROGRESS:'}
                     </span>
-                    <span className="text-[10px] sm:text-xs font-mono font-black px-2 py-0.5 rounded-md bg-panel border border-card-border text-fg-base">
-                      {(myPlayer?.completedLines || 0)} / 5 Lines {(myPlayer?.completedLines || 0) >= 5 ? '🎉 BINGO!' : ''}
-                    </span>
+                    {gameState.gameVariant === 'blackout' ? (
+                      <span className="text-[10px] sm:text-xs font-mono font-black px-2 py-0.5 rounded-md bg-panel border border-card-border text-fg-base">
+                        {myPlayer ? countMarkedCells(myPlayer.marked) : 0} / 25
+                      </span>
+                    ) : (
+                      <span className="text-[10px] sm:text-xs font-mono font-black px-2 py-0.5 rounded-md bg-panel border border-card-border text-fg-base">
+                        {(myPlayer?.completedLines || 0)} / 5 {t('linesProgress')} {(myPlayer?.completedLines || 0) >= 5 ? t('bingoDone') : ''}
+                      </span>
+                    )}
                   </div>
 
                   {/* B-I-N-G-O Header Marquee */}
@@ -495,66 +861,22 @@ export const GamePage: React.FC = () => {
                     className="grid grid-cols-5 gap-1.5 sm:gap-2"
                   >
                     {myPlayer?.board.map((row, rIdx) => 
-                      row.map((num, cIdx) => {
-                        const isMarked = myPlayer.marked[rIdx][cIdx];
-                        const isDrawn = gameState.drawnNumbers.includes(num);
-                        const isLastDrawn = lastDrawnNumber === num;
-                        const isFocused = focusedCell.r === rIdx && focusedCell.c === cIdx;
-                        
-                        // Can mark if it's already drawn OR if it's my turn (to pick & call it)
-                        const canMark = !isMarked && (isDrawn || isMyTurn);
-
-                        return (
-                          <button
-                            key={`${rIdx}-${cIdx}`}
-                            role="gridcell"
-                            aria-selected={isMarked}
-                            aria-label={`Number ${num}${isMarked ? ', Marked' : isDrawn ? ', Called and ready to mark' : isMyTurn ? ', Your turn to call' : ', Unmarked'}`}
-                            onClick={() => {
-                              setFocusedCell({ r: rIdx, c: cIdx });
-                              handleCellClick(rIdx, cIdx, num, canMark);
-                            }}
-                            disabled={!canMark}
-                            className={`
-                              aspect-square rounded-xl border-2 flex items-center justify-center font-black text-sm sm:text-xl transition-all relative overflow-hidden select-none
-                              ${isMarked 
-                                ? 'bg-panel border-arcade-crimson text-fg-base shadow-inner scale-[0.98]' 
-                                : !isMarked && isDrawn
-                                ? 'bg-arcade-amber/25 border-arcade-amber text-fg-base ring-2 ring-arcade-amber ring-offset-1 font-black animate-pulse cursor-pointer hover:scale-105 active:scale-95' 
-                                : !isMarked && isMyTurn
-                                ? 'bg-panel border-fg-base text-fg-base hover:border-arcade-amber hover:bg-arcade-amber/15 cursor-pointer hover:scale-105 active:scale-95 arcade-shadow-sm' 
-                                : 'bg-panel border-card-border text-fg-base/70 cursor-not-allowed opacity-80'
-                              }
-                              ${isLastDrawn && !isMarked ? 'glow-amber scale-105 ring-2 ring-arcade-amber' : ''}
-                              ${isFocused ? 'outline-none ring-3 ring-arcade-amber ring-offset-2 z-10' : ''}
-                            `}
-                          >
-                            {/* Number is ALWAYS cleanly visible */}
-                            <span className={`z-0 ${isMarked ? 'opacity-70 font-bold' : ''}`}>{num}</span>
-
-                            {/* Retro Bingo Dauber Stamp Effect (Crisp translucent stamp, zero white box flash) */}
-                            {isMarked && (
-                              <motion.div 
-                                initial={{ scale: 0, rotate: -20 }}
-                                animate={{ scale: 1, rotate: 0 }}
-                                className="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
-                              >
-                                <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-full border-2 sm:border-3 border-arcade-crimson bg-arcade-crimson/25 backdrop-blur-[0.5px] flex items-center justify-center shadow-inner">
-                                  <div className="relative w-4 h-4 sm:w-5 sm:h-5">
-                                    <div className="w-full h-0.5 sm:h-1 bg-arcade-crimson rotate-45 absolute top-1/2 -translate-y-1/2 rounded-full" />
-                                    <div className="w-full h-0.5 sm:h-1 bg-arcade-crimson -rotate-45 absolute top-1/2 -translate-y-1/2 rounded-full" />
-                                  </div>
-                                </div>
-                              </motion.div>
-                            )}
-
-                            {/* Ready to mark beacon indicator */}
-                            {!isMarked && isDrawn && (
-                              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-arcade-amber animate-ping z-10" />
-                            )}
-                          </button>
-                        );
-                      })
+                      row.map((num, cIdx) => (
+                        <BingoCell
+                          key={`${rIdx}-${cIdx}`}
+                          rIdx={rIdx}
+                          cIdx={cIdx}
+                          num={num}
+                          isMarked={myPlayer.marked[rIdx][cIdx]}
+                          isDrawn={gameState.drawnNumbers.includes(num)}
+                          isMyTurn={isMyTurn}
+                          isLastDrawn={lastDrawnNumber === num}
+                          isFocused={focusedCell.r === rIdx && focusedCell.c === cIdx}
+                          theme={boardTheme}
+                          onCellClick={handleCellClick}
+                          onFocusCell={(r, c) => setFocusedCell({ r, c })}
+                        />
+                      ))
                     )}
                   </div>
                 </div>
@@ -562,7 +884,7 @@ export const GamePage: React.FC = () => {
 
               {/* Recent Drawn Numbers Ticker */}
               <div className="w-full max-w-[360px] sm:max-w-[420px] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-panel border-2 border-fg-base text-xs font-mono overflow-x-auto shrink-0 arcade-shadow-sm">
-                <span className="opacity-60 font-bold shrink-0">Recent:</span>
+                <span className="opacity-60 font-bold shrink-0">{t('recentLabel')}</span>
                 {recentDrawnNumbers.length > 0 ? (
                   recentDrawnNumbers.map((num, i) => (
                     <span 
@@ -575,7 +897,7 @@ export const GamePage: React.FC = () => {
                     </span>
                   ))
                 ) : (
-                  <span className="opacity-40 italic text-[11px]">No numbers called yet</span>
+                  <span className="opacity-40 italic text-[11px]">{t('noCallsYet')}</span>
                 )}
               </div>
             </>
@@ -612,6 +934,23 @@ export const GamePage: React.FC = () => {
               <div ref={chatEndRef} />
             </div>
 
+            {/* Quick Reactions Bar */}
+            <div className="px-2.5 py-1.5 border-t border-card-border/60 flex items-center gap-1.5 overflow-x-auto bg-panel-subtle select-none">
+              {['🔥', '😂', '😱', 'GG! 🏆', 'Bingo soon! 🎯', 'Hurry up! ⏳'].map((reaction) => (
+                <button
+                  key={reaction}
+                  type="button"
+                  onClick={() => {
+                    triggerFloatingReaction(reaction);
+                    sendMessage(reaction);
+                  }}
+                  className="px-2 py-0.5 rounded-lg border border-card-border bg-panel text-[11px] font-mono hover:border-arcade-amber active:scale-95 transition-all shrink-0 cursor-pointer"
+                >
+                  {reaction}
+                </button>
+              ))}
+            </div>
+
             {/* Chat Input */}
             <form onSubmit={handleSend} className="p-2.5 border-t-2 border-card-border flex gap-2 bg-panel">
               <input 
@@ -636,7 +975,7 @@ export const GamePage: React.FC = () => {
       {/* Floating Chat Button for Mobile (< lg screens) */}
       <button 
         onClick={() => { sound.playPop(); setIsChatOpen(!isChatOpen); }}
-        className="lg:hidden fixed bottom-4 right-4 w-12 h-12 bg-fg-base text-bg-base rounded-2xl flex items-center justify-center arcade-shadow z-40 active:scale-90 transition-transform"
+        className="lg:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 w-12 h-12 bg-fg-base text-bg-base rounded-2xl flex items-center justify-center arcade-shadow z-40 active:scale-90 transition-transform"
         title="Open Chat"
         aria-label="Open Chat"
       >
@@ -697,6 +1036,23 @@ export const GamePage: React.FC = () => {
                 <div ref={chatEndRef} />
               </div>
 
+              {/* Quick Reactions Bar for Mobile */}
+              <div className="px-3 py-2 border-t border-card-border/60 flex items-center gap-2 overflow-x-auto bg-panel-subtle select-none">
+                {['🔥', '😂', '😱', 'GG! 🏆', 'Bingo soon! 🎯', 'Hurry up! ⏳'].map((reaction) => (
+                  <button
+                    key={reaction}
+                    type="button"
+                    onClick={() => {
+                      triggerFloatingReaction(reaction);
+                      sendMessage(reaction);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-card-border bg-panel text-xs font-mono hover:border-arcade-amber active:scale-95 transition-all shrink-0 cursor-pointer"
+                  >
+                    {reaction}
+                  </button>
+                ))}
+              </div>
+
               <form onSubmit={handleSend} className="p-3 border-t-2 border-card-border flex gap-2 bg-panel">
                 <input 
                   type="text"
@@ -748,29 +1104,84 @@ export const GamePage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto">
-                {gameState.drawnNumbers.length === 0 ? (
-                  <p className="text-center font-mono text-xs opacity-50 py-8">
-                    No numbers have been drawn yet in this round.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-5 gap-2 p-1">
-                    {gameState.drawnNumbers.map((num, idx) => (
-                      <div 
-                        key={idx}
-                        className={`aspect-square rounded-xl border-2 flex flex-col items-center justify-center font-black ${
-                          idx === gameState.drawnNumbers.length - 1 
-                            ? 'border-arcade-amber bg-arcade-amber text-black shadow-sm' 
-                            : 'border-card-border bg-panel text-fg-base'
-                        }`}
-                      >
-                        <span className="text-[9px] font-mono opacity-50">#{idx + 1}</span>
-                        <span className="text-base sm:text-lg">{num}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              {/* Tab Selector: Remaining Pool vs Call Sequence */}
+              <div className="flex items-center gap-1.5 p-1 mb-3 rounded-xl bg-panel-subtle border border-card-border font-mono text-xs shrink-0 select-none">
+                <button
+                  type="button"
+                  onClick={() => { sound.playPop(); setHistoryTab('pool'); }}
+                  className={`flex-1 py-1.5 rounded-lg font-black uppercase text-center transition-all cursor-pointer ${
+                    historyTab === 'pool'
+                      ? 'bg-arcade-amber text-black arcade-shadow-sm'
+                      : 'text-fg-base/70 hover:text-fg-base'
+                  }`}
+                >
+                  {t('poolTab')} ({25 - gameState.drawnNumbers.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { sound.playPop(); setHistoryTab('sequence'); }}
+                  className={`flex-1 py-1.5 rounded-lg font-black uppercase text-center transition-all cursor-pointer ${
+                    historyTab === 'sequence'
+                      ? 'bg-arcade-amber text-black arcade-shadow-sm'
+                      : 'text-fg-base/70 hover:text-fg-base'
+                  }`}
+                >
+                  {t('orderTab')} ({gameState.drawnNumbers.length})
+                </button>
               </div>
+
+              {/* Tab 1: Remaining Pool 1-25 Heatmap */}
+              {historyTab === 'pool' && (
+                <div className="flex-1 overflow-y-auto">
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2 p-1">
+                    {Array.from({ length: 25 }, (_, i) => i + 1).map((num) => {
+                      const isDrawn = gameState.drawnNumbers.includes(num);
+                      return (
+                        <div
+                          key={num}
+                          className={`aspect-square rounded-xl border-2 flex items-center justify-center font-mono font-black text-sm sm:text-base transition-all ${
+                            isDrawn
+                              ? 'bg-black/5 dark:bg-white/5 border-card-border/50 text-fg-base/30 line-through'
+                              : 'bg-arcade-amber/15 border-arcade-amber text-arcade-amber shadow-sm animate-pulse'
+                          }`}
+                        >
+                          {num}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-3 p-2 rounded-xl bg-panel-subtle border border-card-border text-[11px] font-mono text-center opacity-80">
+                    <span className="font-bold text-arcade-amber">{25 - gameState.drawnNumbers.length} numbers</span> remaining in pool • <span className="font-bold">{gameState.drawnNumbers.length} called</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Tab 2: Call Sequence Order */}
+              {historyTab === 'sequence' && (
+                <div className="flex-1 overflow-y-auto">
+                  {gameState.drawnNumbers.length === 0 ? (
+                    <p className="text-center font-mono text-xs opacity-50 py-8">
+                      No numbers have been drawn yet in this round.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-5 gap-2 p-1">
+                      {gameState.drawnNumbers.map((num, idx) => (
+                        <div 
+                          key={idx}
+                          className={`aspect-square rounded-xl border-2 flex flex-col items-center justify-center font-black ${
+                            idx === gameState.drawnNumbers.length - 1 
+                              ? 'border-arcade-amber bg-arcade-amber text-black shadow-sm' 
+                              : 'border-card-border bg-panel text-fg-base'
+                          }`}
+                        >
+                          <span className="text-[9px] font-mono opacity-50">#{idx + 1}</span>
+                          <span className="text-base sm:text-lg">{num}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </motion.div>
           </motion.div>
         )}

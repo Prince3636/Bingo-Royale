@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useRef, ReactNode } from 'react';
 import { Socket } from 'socket.io-client';
-import { GameState, ChatMessage, ServerToClientEvents, ClientToServerEvents, ConnectionStatus } from '../types/game';
+import { GameState, ChatMessage, ServerToClientEvents, ClientToServerEvents, ConnectionStatus, MatchVariant } from '../types/game';
 import toast from 'react-hot-toast';
 import { fastCache } from '../utils/cache';
 import { isNative, onNetworkChange, onAppStateChange } from '../utils/mobile';
@@ -14,28 +14,44 @@ import {
 
 export type GameMode = 'online' | 'local' | null;
 
+export interface QuickMatchState {
+  searching: boolean;
+  playersWaiting: number;
+  timeoutMs: number;
+  startedAt: number;
+}
+
 interface GameContextType {
   socket: Socket<ServerToClientEvents, ClientToServerEvents> | null;
   gameState: GameState | null;
   messages: ChatMessage[];
   error: string | null;
   playerName: string;
+  playerAvatar: string;
+  setPlayerAvatar: (avatar: string) => void;
+  boardTheme: 'amber' | 'cyberpunk' | 'emerald' | 'ocean';
+  setBoardTheme: (theme: 'amber' | 'cyberpunk' | 'emerald' | 'ocean') => void;
   playerId: string | null;
   connectionStatus: ConnectionStatus;
+  latencyMs: number | null;
   isBackendMissing: boolean;
   serverUrl: string;
   gameMode: GameMode;
   setGameMode: (mode: GameMode) => void;
+  quickMatchState: QuickMatchState | null;
+  joinQuickMatch: (name: string) => Promise<{ success: boolean; error?: string }>;
+  cancelQuickMatch: () => Promise<void>;
   startLocalHost: (hostName: string) => void;
   joinLocalGame: (hostIp: string, playerName: string, roomCode?: string) => void;
   setCustomServerUrl: (url: string) => void;
   setPlayerName: (name: string) => void;
-  createRoom: (name: string) => void;
+  createRoom: (name: string, variant?: MatchVariant) => void;
   joinRoom: (roomId: string, name: string) => void;
   reconnectRoom: (roomId: string, playerId: string, token: string) => void;
   setPlayerReady: (ready: boolean) => Promise<{ success: boolean; error?: string }>;
   startGame: () => Promise<{ success: boolean; error?: string }>;
   setRounds: (rounds: number) => void;
+  setGameVariant: (variant: MatchVariant) => void;
   markNumber: (r: number, c: number) => void;
   setBoard: (board: number[][]) => void;
   sendMessage: (text: string) => void;
@@ -64,6 +80,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [error, setErrorState] = useState<string | null>(null);
+  const [quickMatchState, setQuickMatchState] = useState<QuickMatchState | null>(null);
   const errorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const setError = (err: string | null) => {
@@ -83,10 +100,38 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [playerName, setPlayerNameState] = useState<string>(() => {
     return fastCache.get<string>(STORAGE_KEYS.PLAYER_NAME) || sessionStorage.getItem(STORAGE_KEYS.PLAYER_NAME) || '';
   });
+  const [playerAvatar, setPlayerAvatarState] = useState<string>(() => {
+    return fastCache.get<string>('bingo_player_avatar', '👑') ?? '👑';
+  });
+  const setPlayerAvatar = (avatar: string) => {
+    setPlayerAvatarState(avatar);
+    fastCache.set('bingo_player_avatar', avatar);
+  };
+
+  const [boardTheme, setBoardThemeState] = useState<'amber' | 'cyberpunk' | 'emerald' | 'ocean'>(() => {
+    return fastCache.get<'amber' | 'cyberpunk' | 'emerald' | 'ocean'>('bingo_board_theme', 'amber') ?? 'amber';
+  });
+  const setBoardTheme = (theme: 'amber' | 'cyberpunk' | 'emerald' | 'ocean') => {
+    setBoardThemeState(theme);
+    fastCache.set('bingo_board_theme', theme);
+  };
+
   const [playerId, setPlayerId] = useState<string | null>(() => {
     return fastCache.get<string>(STORAGE_KEYS.PLAYER_ID) || sessionStorage.getItem(STORAGE_KEYS.PLAYER_ID) || null;
   });
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connected');
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
+
+  // Auto-switch to online mode if opening an invite link (?room=XYZ)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const inviteRoom = params.get('room') || params.get('join');
+      if (inviteRoom) {
+        setGameModeState('online');
+      }
+    }
+  }, []);
 
   // Smart Server URL resolution
   const [currentServerUrl, setCurrentServerUrl] = useState<string>(() => {
@@ -122,6 +167,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const setGameMode = (mode: GameMode) => {
+    setQuickMatchState(null);
     if (transportRef.current) {
       transportRef.current.disconnect();
       transportRef.current = null;
@@ -136,10 +182,11 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // Reusable event callbacks for any active transport (Online or Local)
   const createTransportEvents = (): TransportEvents => ({
     onRoomUpdate: (state) => {
+      setQuickMatchState(null);
       setGameState(state);
       setError(null);
       if (state.roomId) {
-        fastCache.set(STORAGE_KEYS.ROOM_ID, state.roomId);
+        fastCache.set(STORAGE_KEYS.ROOM_ID, state.roomId, 600);
         sessionStorage.setItem(STORAGE_KEYS.ROOM_ID, state.roomId);
       }
     },
@@ -148,13 +195,13 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     },
     onSessionInit: (data) => {
       setPlayerId(data.playerId);
-      fastCache.set(STORAGE_KEYS.PLAYER_ID, data.playerId);
-      fastCache.set(STORAGE_KEYS.RECONNECT_TOKEN, data.reconnectToken);
+      fastCache.set(STORAGE_KEYS.PLAYER_ID, data.playerId, 600);
+      fastCache.set(STORAGE_KEYS.RECONNECT_TOKEN, data.reconnectToken, 600);
       sessionStorage.setItem(STORAGE_KEYS.PLAYER_ID, data.playerId);
       sessionStorage.setItem(STORAGE_KEYS.RECONNECT_TOKEN, data.reconnectToken);
 
       if (data.roomId) {
-        fastCache.set(STORAGE_KEYS.ROOM_ID, data.roomId);
+        fastCache.set(STORAGE_KEYS.ROOM_ID, data.roomId, 600);
         sessionStorage.setItem(STORAGE_KEYS.ROOM_ID, data.roomId);
       }
     },
@@ -185,6 +232,32 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     },
     onConnectionChange: (status) => {
       setConnectionStatus(status);
+      if (status === 'disconnected') {
+        setQuickMatchState(null);
+      }
+    },
+    onPingChange: (lat) => {
+      setLatencyMs(lat);
+    },
+    onQuickMatchStatus: (data) => {
+      if (data.inQueue) {
+        setQuickMatchState((prev) => ({
+          searching: true,
+          playersWaiting: data.playersWaiting,
+          timeoutMs: data.timeoutMs,
+          startedAt: prev?.searching ? prev.startedAt : Date.now(),
+        }));
+      } else {
+        setQuickMatchState(null);
+      }
+    },
+    onQuickMatchMatched: (data) => {
+      setQuickMatchState(null);
+      if (data.filledWithBots) {
+        toast('Match starting with smart AI bots!', { icon: '🤖', id: 'qm-matched', duration: 3000 });
+      } else {
+        toast.success(`Matched! Room ${data.roomId} starting now!`, { id: 'qm-matched', duration: 2500 });
+      }
     }
   });
 
@@ -222,6 +295,12 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         if (sock && !sock.connected) {
           sock.connect();
         }
+        const savedRoomId = fastCache.get<string>(STORAGE_KEYS.ROOM_ID) || sessionStorage.getItem(STORAGE_KEYS.ROOM_ID);
+        const savedPlayerId = fastCache.get<string>(STORAGE_KEYS.PLAYER_ID) || sessionStorage.getItem(STORAGE_KEYS.PLAYER_ID);
+        const savedToken = fastCache.get<string>(STORAGE_KEYS.RECONNECT_TOKEN) || sessionStorage.getItem(STORAGE_KEYS.RECONNECT_TOKEN);
+        if (savedRoomId && savedPlayerId && savedToken && !gameState) {
+          onlineTransport.reconnectRoom(savedRoomId, savedPlayerId, savedToken);
+        }
       }
     });
 
@@ -245,7 +324,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     transportRef.current = hostTransport;
 
     await hostTransport.connect();
-    hostTransport.createRoom(hostName);
+    hostTransport.createRoom(hostName, playerAvatar);
   };
 
   // Join Local Game via IP
@@ -259,21 +338,51 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     transportRef.current = clientTransport;
 
     await clientTransport.connect();
-    clientTransport.joinRoom(roomCode || 'LOCAL1', name);
+    clientTransport.joinRoom(roomCode || 'LOCAL1', name, playerAvatar);
   };
 
-  const createRoom = (name: string) => {
+  const createRoom = (name: string, variant?: MatchVariant) => {
     fastCache.remove(STORAGE_KEYS.ROOM_ID);
     fastCache.remove(STORAGE_KEYS.PLAYER_ID);
     fastCache.remove(STORAGE_KEYS.RECONNECT_TOKEN);
     sessionStorage.removeItem(STORAGE_KEYS.ROOM_ID);
     sessionStorage.removeItem(STORAGE_KEYS.PLAYER_ID);
     sessionStorage.removeItem(STORAGE_KEYS.RECONNECT_TOKEN);
-    transportRef.current?.createRoom(name);
+    transportRef.current?.createRoom(name, playerAvatar, variant);
   };
 
   const joinRoom = (roomId: string, name: string) => {
-    transportRef.current?.joinRoom(roomId, name);
+    transportRef.current?.joinRoom(roomId, name, playerAvatar);
+  };
+
+  const joinQuickMatch = async (name: string): Promise<{ success: boolean; error?: string }> => {
+    if (gameMode !== 'online' || !transportRef.current?.joinQuickMatch) {
+      return { success: false, error: 'Quick Match is only available in Online mode.' };
+    }
+    fastCache.remove(STORAGE_KEYS.ROOM_ID);
+    fastCache.remove(STORAGE_KEYS.PLAYER_ID);
+    fastCache.remove(STORAGE_KEYS.RECONNECT_TOKEN);
+    sessionStorage.removeItem(STORAGE_KEYS.ROOM_ID);
+    sessionStorage.removeItem(STORAGE_KEYS.PLAYER_ID);
+    sessionStorage.removeItem(STORAGE_KEYS.RECONNECT_TOKEN);
+
+    setQuickMatchState({
+      searching: true,
+      playersWaiting: 1,
+      timeoutMs: 10000,
+      startedAt: Date.now(),
+    });
+
+    const res = await transportRef.current.joinQuickMatch(name, playerAvatar);
+    if (!res.success) {
+      setQuickMatchState(null);
+    }
+    return res;
+  };
+
+  const cancelQuickMatch = async (): Promise<void> => {
+    setQuickMatchState(null);
+    await transportRef.current?.cancelQuickMatch?.();
   };
 
   const reconnectRoom = (roomId: string, reconnectId: string, token: string) => {
@@ -292,6 +401,10 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const setRounds = (rounds: number) => {
     transportRef.current?.setRounds(rounds);
+  };
+
+  const setGameVariant = (variant: MatchVariant) => {
+    transportRef.current?.setVariant?.(variant);
   };
 
   const markNumber = (r: number, c: number) => {
@@ -372,12 +485,20 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         messages,
         error,
         playerName,
+        playerAvatar,
+        setPlayerAvatar,
+        boardTheme,
+        setBoardTheme,
         playerId,
         connectionStatus,
+        latencyMs,
         isBackendMissing,
         serverUrl: currentServerUrl,
         gameMode,
         setGameMode,
+        quickMatchState,
+        joinQuickMatch,
+        cancelQuickMatch,
         startLocalHost,
         joinLocalGame,
         setCustomServerUrl,
@@ -388,6 +509,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setPlayerReady,
         startGame,
         setRounds,
+        setGameVariant,
         markNumber,
         setBoard,
         sendMessage,

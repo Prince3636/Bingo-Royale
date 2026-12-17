@@ -1,16 +1,20 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { GameProvider, useGame } from './contexts/GameContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { Moon, Sun, Volume2, VolumeX, Server, X, AlertTriangle, Loader2 } from 'lucide-react';
 import { Toaster, toast } from 'react-hot-toast';
 import { sound } from './utils/sound';
 import { initMobileApp, setBackHandler, isNative } from './utils/mobile';
+import { updatePageSeo } from './utils/seo';
+import { initOptionalAnalytics, initOptionalSentry } from './utils/telemetry';
 
 const AuthPage = lazy(() => import('./pages/AuthPage').then(m => ({ default: m.AuthPage })));
 const LobbyPage = lazy(() => import('./pages/LobbyPage').then(m => ({ default: m.LobbyPage })));
 const GamePage = lazy(() => import('./pages/GamePage').then(m => ({ default: m.GamePage })));
 const ModeSelectionPage = lazy(() => import('./pages/ModeSelectionPage').then(m => ({ default: m.ModeSelectionPage })));
 const LocalLobbyPage = lazy(() => import('./pages/LocalLobbyPage').then(m => ({ default: m.LocalLobbyPage })));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
 
 function PageLoadingFallback() {
   return (
@@ -27,6 +31,7 @@ function PageLoadingFallback() {
 
 export function QuickControls() {
   const { isDark, toggleTheme } = useTheme();
+  const { lang, toggleLang } = useLanguage();
   const { serverUrl, setCustomServerUrl, connectionStatus, gameState } = useGame();
   const [isMuted, setIsMuted] = useState(() => sound.getMuted());
   const [showSettings, setShowSettings] = useState(false);
@@ -53,7 +58,7 @@ export function QuickControls() {
 
   return (
     <>
-      <div className="fixed top-3 right-3 sm:top-4 sm:right-4 z-50 flex items-center gap-1.5 sm:gap-2">
+      <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] sm:top-4 sm:right-4 z-50 flex items-center gap-1.5 sm:gap-2">
         {/* Server status & settings toggle (restricted to DEV/debug mode) */}
         {isDev && (
           <button
@@ -70,6 +75,18 @@ export function QuickControls() {
             <Server size={17} />
           </button>
         )}
+
+        <button
+          onClick={() => {
+            sound.playPop();
+            toggleLang();
+          }}
+          className="h-9 sm:h-10 px-2.5 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center arcade-shadow-sm hover:scale-105 active:scale-95 transition-all font-mono font-black text-xs text-fg-base cursor-pointer"
+          title={lang === 'en' ? 'Switch to Hindi (हिंदी)' : 'Switch to English'}
+          aria-label="Toggle Language"
+        >
+          {lang === 'en' ? 'हिं' : 'EN'}
+        </button>
 
         <button
           onClick={handleToggleSound}
@@ -154,6 +171,27 @@ export function QuickControls() {
 function GameRouter() {
   const { gameState, leaveRoom, gameMode, setGameMode } = useGame();
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [isPrivacyRoute, setIsPrivacyRoute] = useState(
+    () => typeof window !== 'undefined' && window.location.pathname === '/privacy'
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setIsPrivacyRoute(window.location.pathname === '/privacy');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Track active mode for telemetry safety & only load analytics in non-local mode
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem('br_active_mode', gameMode || 'home');
+    }
+    if (gameMode === 'online') {
+      initOptionalAnalytics(false);
+    }
+  }, [gameMode]);
 
   useEffect(() => {
     // Intercept Android hardware back button
@@ -191,6 +229,35 @@ function GameRouter() {
   };
 
   const isPlaying = gameState && gameState.status !== 'waiting';
+
+  useEffect(() => {
+    if (isPrivacyRoute) {
+      updatePageSeo('privacy');
+    } else if (!gameState) {
+      if (gameMode === 'online') updatePageSeo('online-auth');
+      else if (gameMode === 'local') updatePageSeo('local-lobby');
+      else updatePageSeo('home');
+    } else if (gameState.status === 'waiting') {
+      updatePageSeo('room-lobby', gameState.roomId);
+    } else {
+      updatePageSeo('match', gameState.roomId);
+    }
+  }, [isPrivacyRoute, gameMode, gameState?.status, gameState?.roomId]);
+
+  if (isPrivacyRoute && !gameState) {
+    return (
+      <Suspense fallback={<PageLoadingFallback />}>
+        <PrivacyPage
+          onBack={() => {
+            if (window.history.length > 1) {
+              window.history.pushState({}, '', '/');
+            }
+            setIsPrivacyRoute(false);
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <Suspense fallback={<PageLoadingFallback />}>
@@ -246,7 +313,7 @@ function ConnectionStatusBar() {
   if (connectionStatus === 'connected' || !gameMode) return null;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-50 py-1.5 px-4 bg-arcade-amber text-black border-t-2 border-fg-base font-mono text-xs text-center font-bold uppercase flex items-center justify-center gap-2 shadow-lg backdrop-blur-md">
+    <div className="fixed bottom-0 left-0 right-0 z-50 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] px-4 bg-arcade-amber text-black border-t-2 border-fg-base font-mono text-xs text-center font-bold uppercase flex items-center justify-center gap-2 shadow-lg backdrop-blur-md">
       <div className="w-2 h-2 rounded-full bg-arcade-crimson animate-ping" />
       {connectionStatus === 'reconnecting' ? 'Network interrupted. Reconnecting...' : 'Connecting to game...'}
     </div>
@@ -267,31 +334,39 @@ function BackendMissingBanner() {
 export default function App() {
   useEffect(() => {
     initMobileApp();
+    initOptionalSentry();
+    // Silent health ping to wake up cloud backend early if asleep on free-tier
+    const targetUrl = import.meta.env.VITE_SERVER_URL || 'https://bingo-royale.onrender.com';
+    if (typeof targetUrl === 'string' && !targetUrl.includes('localhost')) {
+      fetch(`${targetUrl}/health`, { mode: 'no-cors' }).catch(() => {});
+    }
   }, []);
 
   return (
     <ThemeProvider>
-      <GameProvider>
-        <BackendMissingBanner />
-        <QuickControls />
-        <ConnectionStatusBar />
-        <Toaster 
-          position="top-center"
-          toastOptions={{
-            duration: 3500,
-            style: {
-              background: 'var(--panel-bg)',
-              color: 'var(--fg-color)',
-              border: '2px solid var(--fg-color)',
-              boxShadow: '4px 4px 0px 0px rgba(var(--shadow-color),1)',
-              fontWeight: 700,
-              fontSize: '13px',
-              fontFamily: 'var(--font-sans)',
-            },
-          }}
-        />
-        <GameRouter />
-      </GameProvider>
+      <LanguageProvider>
+        <GameProvider>
+          <BackendMissingBanner />
+          <QuickControls />
+          <ConnectionStatusBar />
+          <Toaster 
+            position="top-center"
+            toastOptions={{
+              duration: 3500,
+              style: {
+                background: 'var(--panel-bg)',
+                color: 'var(--fg-color)',
+                border: '2px solid var(--fg-color)',
+                boxShadow: '4px 4px 0px 0px rgba(var(--shadow-color),1)',
+                fontWeight: 700,
+                fontSize: '13px',
+                fontFamily: 'var(--font-sans)',
+              },
+            }}
+          />
+          <GameRouter />
+        </GameProvider>
+      </LanguageProvider>
     </ThemeProvider>
   );
 }

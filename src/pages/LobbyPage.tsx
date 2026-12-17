@@ -5,20 +5,29 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   Users, Play, LogOut, Copy, RefreshCw, Trash2, CheckCircle2, 
   Bot, Shield, BookOpen, Sparkles, Check, MessageSquare, 
-  Send, X, Plus, Edit3, Volume2, VolumeX, Sun, Moon, ArrowRight, ArrowLeft
+  Send, X, Plus, Edit3, Volume2, VolumeX, Sun, Moon, ArrowRight, ArrowLeft, Share2, QrCode, MessageCircle
 } from 'lucide-react';
 import { generateBingoBoard } from '../utils/bingo';
+import { MatchVariant } from '../types/game';
 import toast from 'react-hot-toast';
 import { sound } from '../utils/sound';
+import { isNative } from '../utils/mobile';
+import QRCode from 'qrcode';
+import { useLanguage } from '../contexts/LanguageContext';
 
 // Track room notifications globally to prevent duplicate messages across StrictMode mounts
 const notifiedRoomSet = new Set<string>();
 
 export const LobbyPage: React.FC = () => {
+  const { lang, toggleLang, t } = useLanguage();
   const { 
-    gameState, messages, sendMessage, startGame, addBot, kickPlayer, 
-    leaveRoom, socket, playerId, playerName, setBoard, setPlayerReady, setRounds, showNotification 
+    gameState, gameMode, messages, sendMessage, startGame, addBot, kickPlayer, 
+    leaveRoom, socket, playerId, playerName, setBoard, setPlayerReady, setRounds, setGameVariant, showNotification, latencyMs 
   } = useGame();
+
+  const publicSiteUrl =
+    (import.meta.env.VITE_SITE_URL as string | undefined)?.trim().replace(/\/+$/, '') ||
+    (isNative ? 'https://bingo-royale.onrender.com' : (typeof window !== 'undefined' ? window.location.origin : 'https://bingo-royale.onrender.com'));
 
   const { isDark, toggleTheme } = useTheme();
   const [isMuted, setIsMuted] = useState(() => sound.getMuted());
@@ -35,6 +44,23 @@ export const LobbyPage: React.FC = () => {
   const [lastReadMessageCount, setLastReadMessageCount] = useState(0);
   const [isAddBotModalOpen, setIsAddBotModalOpen] = useState(false);
   const [isReadying, setIsReadying] = useState(false);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isShuffling, setIsShuffling] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+
+  useEffect(() => {
+    if (gameState?.roomId && gameMode !== 'local') {
+      const url = `${publicSiteUrl}/?room=${gameState.roomId}`;
+      QRCode.toDataURL(url, {
+        width: 256,
+        margin: 1,
+        color: {
+          dark: '#000000',
+          light: '#ffffff'
+        }
+      }).then(setQrDataUrl).catch(() => {});
+    }
+  }, [gameState?.roomId, gameMode, publicSiteUrl]);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -117,9 +143,13 @@ export const LobbyPage: React.FC = () => {
     if (myPlayer?.ready) {
       setPlayerReady(false);
     }
-    const newBoard = generateBingoBoard();
-    setLocalBoard(newBoard);
-    setBoard(newBoard);
+    setIsShuffling(true);
+    setTimeout(() => {
+      const newBoard = generateBingoBoard();
+      setLocalBoard(newBoard);
+      setBoard(newBoard);
+      setIsShuffling(false);
+    }, 180);
     toast.success('Board randomized! Click READY when set.', { id: 'board-rnd', icon: '🎲' });
   };
 
@@ -159,6 +189,42 @@ export const LobbyPage: React.FC = () => {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
     toast.success(`Copied room code: ${gameState.roomId}`, { id: 'copy-room' });
+  };
+
+  const shareInvite = async () => {
+    sound.playPop();
+    const inviteUrl = `${publicSiteUrl}/?room=${gameState.roomId}`;
+    const shareData = {
+      title: 'Bingo Royale',
+      text: `Join my Bingo Royale room! Code: ${gameState.roomId}`,
+      url: inviteUrl,
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share(shareData);
+        return;
+      } catch {
+        // Fallback to clipboard if cancelled or rejected
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+      toast.success('Invite link copied! Share it with friends.', { id: 'share-room' });
+    } catch {
+      toast.error(`Room code: ${gameState.roomId}`, { id: 'share-room' });
+    }
+  };
+
+  const shareWhatsApp = () => {
+    sound.playPop();
+    const inviteUrl = `${publicSiteUrl}/?room=${gameState.roomId}`;
+    const text = `🔥 Aaja Bingo Royale khelte hain! Room Code: ${gameState.roomId}\nDirect Link: ${inviteUrl}`;
+    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+    window.open(waUrl, '_blank');
   };
 
   const confirmExit = () => {
@@ -207,11 +273,11 @@ export const LobbyPage: React.FC = () => {
     <div className="min-h-[100dvh] bg-bg-base text-fg-base flex flex-col font-sans relative pb-20 sm:pb-8 select-none">
       {/* 1. Top Header for STEP 1: ROOM & PLAYERS */}
       {lobbyStep === 'room' && (
-        <header className="sticky top-0 z-30 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 py-2.5">
+        <header className="sticky top-0 z-30 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
           <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
             {/* Room Code Badge */}
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-panel border-2 border-fg-base arcade-shadow-sm">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-panel border-2 border-fg-base arcade-shadow-sm">
                 <span className="text-[10px] font-mono font-bold uppercase text-arcade-amber">ROOM:</span>
                 <span className="font-mono font-black text-sm sm:text-base tracking-widest uppercase">{gameState.roomId}</span>
                 <button 
@@ -221,16 +287,44 @@ export const LobbyPage: React.FC = () => {
                 >
                   {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
                 </button>
+                <button
+                  onClick={shareInvite}
+                  className="p-1 hover:bg-black/5 dark:hover:bg-white/5 rounded transition-colors text-arcade-amber"
+                  title="Share Invite Link"
+                >
+                  <Share2 size={14} />
+                </button>
               </div>
               
               <div className="hidden xs:flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-panel border border-card-border text-[11px] font-mono">
                 <Users size={12} className="text-arcade-amber" />
                 <span>{gameState.players.length}/5</span>
               </div>
+
+              {latencyMs !== null && (
+                <div className="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-lg bg-panel border border-card-border text-[10px] font-mono" title={`Latency: ${latencyMs}ms`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${latencyMs < 100 ? 'bg-emerald-500' : latencyMs < 250 ? 'bg-amber-500' : 'bg-red-500'} animate-pulse`} />
+                  <span className={`font-bold ${latencyMs < 100 ? 'text-emerald-500' : latencyMs < 250 ? 'text-amber-500' : 'text-red-500'}`}>
+                    {latencyMs}ms
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Action Controls (Sound + Theme + Exit) */}
+            {/* Action Controls (Lang + Sound + Theme + Exit) */}
             <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                onClick={() => {
+                  sound.playPop();
+                  toggleLang();
+                }}
+                className="h-8 px-2 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base font-mono font-black text-[11px] cursor-pointer"
+                title="Switch Language"
+                aria-label="Toggle Language"
+              >
+                {lang === 'en' ? 'हिं' : 'EN'}
+              </button>
+
               <button
                 onClick={() => {
                   const next = sound.toggleMute();
@@ -267,7 +361,7 @@ export const LobbyPage: React.FC = () => {
 
       {/* 2. Top Header for STEP 2: DEDICATED 5X5 BOARD CUSTOMIZER */}
       {lobbyStep === 'board' && (
-        <header className="sticky top-0 z-30 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 py-2.5">
+        <header className="sticky top-0 z-30 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
           <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
             {/* Back to Room button */}
             <button
@@ -279,13 +373,30 @@ export const LobbyPage: React.FC = () => {
             </button>
 
             {/* Room Indicator Pill */}
-            <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-panel border border-card-border font-mono text-xs">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-panel border border-card-border font-mono text-xs">
               <span className="opacity-60 text-[10px]">ROOM:</span>
               <strong className="font-black text-arcade-amber">{gameState.roomId}</strong>
+              {latencyMs !== null && (
+                <span className={`text-[10px] font-bold ${latencyMs < 100 ? 'text-emerald-500' : latencyMs < 250 ? 'text-amber-500' : 'text-red-500'}`}>
+                  • {latencyMs}ms
+                </span>
+              )}
             </div>
 
-            {/* Action Controls (Sound + Theme + Exit) */}
+            {/* Action Controls (Lang + Sound + Theme + Exit) */}
             <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                onClick={() => {
+                  sound.playPop();
+                  toggleLang();
+                }}
+                className="h-8 px-2 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base font-mono font-black text-[11px] cursor-pointer"
+                title="Switch Language"
+                aria-label="Toggle Language"
+              >
+                {lang === 'en' ? 'हिं' : 'EN'}
+              </button>
+
               <button
                 onClick={() => {
                   const next = sound.toggleMute();
@@ -331,14 +442,58 @@ export const LobbyPage: React.FC = () => {
             exit={{ opacity: 0, y: -10 }}
             className="space-y-4 flex-1 flex flex-col"
           >
+            {/* Invite Friends Banner (Online Cloud Rooms Only — Local LAN uses automatic discovery) */}
+            {gameMode !== 'local' && (
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-panel border-2 border-dashed border-arcade-amber/60 flex items-center justify-between gap-3 arcade-shadow-sm">
+              <div className="min-w-0">
+                <div className="text-xs font-bold font-mono uppercase text-fg-base flex items-center gap-1.5">
+                  <Sparkles size={13} className="text-arcade-amber" />
+                  <span>{t('inviteFriendsTitle')}</span>
+                </div>
+                <div className="text-[11px] font-mono opacity-60 truncate">
+                  {t('inviteFriendsSub')}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => { sound.playPop(); setIsQrModalOpen(true); }}
+                  className="px-2.5 py-1.5 rounded-xl border-2 border-fg-base bg-panel font-bold uppercase text-xs font-mono flex items-center gap-1 hover:bg-black/5 dark:hover:bg-white/5 active:scale-95 transition-all cursor-pointer"
+                  title="Show Room QR Code"
+                >
+                  <QrCode size={14} className="text-arcade-amber" />
+                  <span className="hidden xs:inline">QR</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={shareWhatsApp}
+                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-black uppercase text-xs font-mono arcade-shadow flex items-center gap-1.5 hover:bg-emerald-500 active:scale-95 transition-all cursor-pointer"
+                  title="Share on WhatsApp"
+                >
+                  <MessageCircle size={13} />
+                  <span>WA</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={shareInvite}
+                  className="px-3 py-1.5 rounded-xl bg-arcade-amber text-black font-black uppercase text-xs font-mono arcade-shadow flex items-center gap-1.5 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                  title="Share Invite via Apps"
+                >
+                  <Share2 size={13} />
+                  <span>Share</span>
+                </button>
+              </div>
+              </div>
+            )}
+
             {/* Match Rounds Card */}
             <div className="p-3.5 sm:p-4 rounded-2xl bg-panel border-2 border-fg-base arcade-shadow">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-mono font-bold uppercase flex items-center gap-1.5 text-arcade-amber">
-                  <Shield size={14} /> Match Length:
+                  <Shield size={14} /> {t('matchLength')}
                 </span>
                 <span className="text-[11px] font-mono opacity-70">
-                  {gameState.targetRounds === 1 ? 'Single Match' : `Best of ${gameState.targetRounds}`}
+                  {gameState.targetRounds === 1 ? t('singleMatch') : `${t('bestOf')} ${gameState.targetRounds}`}
                 </span>
               </div>
 
@@ -366,6 +521,48 @@ export const LobbyPage: React.FC = () => {
                   🏆 Host selected: {gameState.targetRounds} {gameState.targetRounds === 1 ? 'Round' : 'Rounds'}
                 </div>
               )}
+
+              {/* Game Mode Selector (Classic / Speed Blitz 5s / Blackout 25) */}
+              <div className="mt-3 pt-3 border-t border-card-border/60">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[11px] font-mono font-bold uppercase opacity-75">
+                    Game Mode:
+                  </span>
+                  <span className="text-[10px] font-mono font-black uppercase text-arcade-amber">
+                    {gameState.gameVariant === 'blitz'
+                      ? '⚡ Speed Blitz (5s Turn)'
+                      : gameState.gameVariant === 'blackout'
+                      ? '⬛ Blackout (All 25)'
+                      : '👑 Classic (5 Lines • 15s)'}
+                  </span>
+                </div>
+                {isHost && (
+                  <div className="grid grid-cols-3 gap-2 font-mono text-[10px] font-black">
+                    {[
+                      { id: 'classic' as MatchVariant, label: 'Classic', sub: '5 Lines • 15s' },
+                      { id: 'blitz' as MatchVariant, label: '⚡ Blitz', sub: '5 Lines • 5s' },
+                      { id: 'blackout' as MatchVariant, label: '⬛ Blackout', sub: 'All 25 • 15s' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          sound.playPop();
+                          setGameVariant(opt.id);
+                        }}
+                        className={`py-1.5 px-2 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                          (gameState.gameVariant || 'classic') === opt.id
+                            ? 'border-arcade-amber bg-arcade-amber/20 text-fg-base scale-[1.02]'
+                            : 'border-card-border bg-panel-subtle text-fg-base/70 hover:border-fg-base'
+                        }`}
+                      >
+                        <div className="uppercase">{opt.label}</div>
+                        <div className="text-[9px] opacity-70 font-normal">{opt.sub}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Players List Card */}
@@ -374,7 +571,7 @@ export const LobbyPage: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Users size={16} className="text-arcade-amber" />
                   <h2 className="font-black uppercase tracking-wider text-xs sm:text-sm italic">
-                    Room Players ({gameState.players.length}/5)
+                    {t('playersHeader')} ({gameState.players.length}/5)
                   </h2>
                 </div>
                 <div className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
@@ -398,12 +595,12 @@ export const LobbyPage: React.FC = () => {
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={`w-8 h-8 rounded-lg border-2 flex items-center justify-center font-black text-xs shrink-0 ${
+                        <div className={`w-8 h-8 rounded-lg border-2 flex items-center justify-center font-black text-sm shrink-0 ${
                           player.isBot 
                             ? 'bg-arcade-purple text-white border-fg-base' 
                             : 'bg-fg-base text-bg-base border-fg-base'
                         }`}>
-                          {player.isBot ? <Bot size={15} /> : player.name.slice(0, 1).toUpperCase()}
+                          {player.avatar || (player.isBot ? '🤖' : player.name.slice(0, 1).toUpperCase())}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -458,7 +655,7 @@ export const LobbyPage: React.FC = () => {
                     className="w-full p-2.5 rounded-xl border-2 border-dashed border-card-border hover:border-arcade-amber hover:bg-arcade-amber/5 text-fg-base text-xs font-mono font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
                   >
                     <Plus size={15} className="text-arcade-amber" />
-                    <span>Add Computer Bot ({gameState.players.length}/5)</span>
+                    <span>{t('addBotBtn')} ({gameState.players.length}/5)</span>
                   </button>
                 )}
               </div>
@@ -469,7 +666,7 @@ export const LobbyPage: React.FC = () => {
                   onClick={() => { sound.playPop(); setLobbyStep('board'); }}
                   className="w-full py-3.5 px-4 bg-fg-base text-bg-base font-black text-sm uppercase tracking-wider rounded-xl arcade-shadow flex items-center justify-center gap-2 hover:scale-[1.01] active:translate-y-0.5 transition-all cursor-pointer"
                 >
-                  <span>Next: Setup 5x5 Board</span>
+                  <span>{t('setupBoardBtn')}</span>
                   <ArrowRight size={17} className="text-arcade-amber" />
                 </button>
               </div>
@@ -492,7 +689,7 @@ export const LobbyPage: React.FC = () => {
               <div className="w-full flex items-center justify-between mb-3 pb-2 border-b-2 border-card-border">
                 <div className="text-xs font-mono font-bold uppercase flex items-center gap-1.5">
                   <Sparkles size={14} className="text-arcade-amber" />
-                  <span>Customize Board:</span>
+                  <span>{t('customizeBoardTitle')}</span>
                 </div>
 
                 <div className="flex items-center gap-1.5">
@@ -501,27 +698,31 @@ export const LobbyPage: React.FC = () => {
                     className="px-2.5 py-1 rounded-lg border border-card-border hover:border-arcade-crimson text-arcade-crimson text-[11px] font-mono font-bold flex items-center gap-1 transition-colors cursor-pointer"
                     title="Clear numbers"
                   >
-                    <Trash2 size={12} /> Clear
+                    <Trash2 size={12} /> {t('clearBtn')}
                   </button>
                   <button
                     onClick={fillRandom}
                     className="px-3 py-1 rounded-lg bg-arcade-amber text-black border-2 border-fg-base arcade-shadow-sm font-mono font-black text-[11px] uppercase flex items-center gap-1 hover:brightness-105 active:scale-95 transition-all cursor-pointer"
                   >
-                    <RefreshCw size={12} /> Randomize
+                    <RefreshCw size={12} /> {t('randomizeBtn')}
                   </button>
                 </div>
               </div>
 
               {/* Progress status */}
               <div className="w-full flex items-center justify-between mb-3 text-xs font-mono">
-                <span className="opacity-70">Numbers Placed:</span>
+                <span className="opacity-70">{t('numbersPlaced')}</span>
                 <span className={`font-black ${isMyBoardFull ? 'text-emerald-500' : 'text-arcade-amber'}`}>
-                  {filledCount} / 25 {isMyBoardFull && '✓ Complete'}
+                  {filledCount} / 25 {isMyBoardFull && t('completeCheck')}
                 </span>
               </div>
 
-              {/* 5x5 Grid */}
-              <div className="w-full grid grid-cols-5 gap-2 mb-4">
+              {/* 5x5 Grid with 3D Card Flip Animation on Randomize */}
+              <motion.div 
+                animate={{ rotateY: isShuffling ? 90 : 0, scale: isShuffling ? 0.96 : 1 }} 
+                transition={{ duration: 0.16, ease: 'easeInOut' }} 
+                className="w-full grid grid-cols-5 gap-2 mb-4"
+              >
                 {localBoard.map((row, rIdx) => 
                   row.map((val, cIdx) => {
                     const isFilled = val !== 0;
@@ -540,7 +741,7 @@ export const LobbyPage: React.FC = () => {
                     );
                   })
                 )}
-              </div>
+              </motion.div>
 
               {/* SINGLE Action Button (No duplicates!) */}
               <div className="w-full space-y-2">
@@ -695,6 +896,65 @@ export const LobbyPage: React.FC = () => {
                   <Send size={15} />
                 </button>
               </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* In-Person Party QR Code Modal */}
+      <AnimatePresence>
+        {isQrModalOpen && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setIsQrModalOpen(false)}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xs bg-panel border-3 border-fg-base rounded-2xl p-5 arcade-shadow-lg flex flex-col items-center text-center select-none"
+            >
+              <div className="w-full flex items-center justify-between pb-2 mb-3 border-b-2 border-card-border">
+                <div className="flex items-center gap-1.5 text-xs font-mono font-bold uppercase text-arcade-amber">
+                  <QrCode size={16} />
+                  <span>Scan to Join</span>
+                </div>
+                <button 
+                  onClick={() => setIsQrModalOpen(false)}
+                  className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer text-fg-base"
+                  aria-label="Close QR Modal"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* QR Code Container */}
+              <div className="p-3 bg-white rounded-xl border-2 border-fg-base shadow-inner mb-3">
+                {qrDataUrl ? (
+                  <img src={qrDataUrl} alt="Room QR Code" className="w-48 h-48 block mx-auto" />
+                ) : (
+                  <div className="w-48 h-48 flex items-center justify-center font-mono text-xs text-black">
+                    Generating QR...
+                  </div>
+                )}
+              </div>
+
+              <div className="text-[11px] font-mono text-fg-base opacity-75 mb-3 leading-snug">
+                Point any phone camera at this code to join room <strong className="text-arcade-amber font-black uppercase">{gameState.roomId}</strong> directly.
+              </div>
+
+              <button
+                type="button"
+                onClick={copyRoomId}
+                className="w-full py-2.5 px-3 rounded-xl bg-fg-base text-bg-base font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+              >
+                {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                <span>{copied ? 'Code Copied!' : `Copy Code: ${gameState.roomId}`}</span>
+              </button>
             </motion.div>
           </motion.div>
         )}
