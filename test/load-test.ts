@@ -1,3 +1,8 @@
+process.env.RATE_LIMIT_CREATE_ROOM_PER_MIN = '500';
+process.env.RATE_LIMIT_JOIN_ROOM_PER_MIN = '1000';
+process.env.RATE_LIMIT_CHAT_PER_SEC = '100';
+process.env.RATE_LIMIT_ACTIONS_PER_SEC = '200';
+
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { io as ClientIO, Socket as ClientSocket } from 'socket.io-client';
@@ -88,7 +93,12 @@ async function runLoadStage(targetClients: number, serverUrl: string): Promise<L
       let roomId = '';
 
       await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          host.off('room-update', onRoomUpdate);
+          resolve();
+        }, 3000);
         const onRoomUpdate = (state: { roomId: string }) => {
+          clearTimeout(timer);
           roomId = state.roomId;
           roomsCreated.push(roomId);
           host.off('room-update', onRoomUpdate);

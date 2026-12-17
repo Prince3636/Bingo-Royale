@@ -1,3 +1,13 @@
+export type MatchVariant = 'classic' | 'blitz' | 'blackout';
+
+export const normalizeMatchVariant = (variant: unknown): MatchVariant => {
+  if (variant === 'blitz' || variant === 'blackout') return variant;
+  return 'classic';
+};
+
+export const getTurnSecondsForVariant = (variant: MatchVariant, defaultSeconds: number = 15): number => {
+  return variant === 'blitz' ? 5 : defaultSeconds;
+};
 
 export const generateBingoBoard = (): number[][] => {
   const nums = Array.from({ length: 25 }, (_, i) => i + 1);
@@ -46,4 +56,29 @@ export const checkBingo = (marked: boolean[][]): number => {
   if (diag2) lines++;
 
   return lines;
+};
+
+export const countMarkedCells = (marked: boolean[][]): number => {
+  let count = 0;
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      if (marked[r][c]) count++;
+    }
+  }
+  return count;
+};
+
+export const isBlackoutWin = (marked: boolean[][]): boolean => {
+  return countMarkedCells(marked) === 25;
+};
+
+export const hasPlayerWon = (
+  marked: boolean[][],
+  completedLines: number,
+  variant: MatchVariant = 'classic'
+): boolean => {
+  if (variant === 'blackout') {
+    return isBlackoutWin(marked);
+  }
+  return completedLines >= 5;
 };

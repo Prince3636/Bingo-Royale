@@ -53,6 +53,7 @@ export const setupSocketHandlers = async (
   const createRoomLimiter = new RateLimiter(config.RATE_LIMIT.CREATE_ROOM_PER_MIN, 60000);
   const joinRoomLimiter = new RateLimiter(config.RATE_LIMIT.JOIN_ROOM_PER_MIN, 60000);
   const reconnectLimiter = new RateLimiter(config.RATE_LIMIT.RECONNECT_PER_MIN, 60000);
+  const quickMatchLimiter = new RateLimiter(config.RATE_LIMIT.CREATE_ROOM_PER_MIN, 60000);
   const chatRateLimiter = new RateLimiter(config.RATE_LIMIT.CHAT_PER_SEC, 1000);
   const actionRateLimiter = new RateLimiter(config.RATE_LIMIT.ACTIONS_PER_SEC, 1000);
 
@@ -71,22 +72,22 @@ export const setupSocketHandlers = async (
     };
 
     // Create Room (Rate limited by client IP)
-    socket.on('create-room', (name) => {
+    socket.on('create-room', (name, explicitPlayerId, reconnectToken, avatar, variant) => {
       safeHandle('create-room', async () => {
         if (!createRoomLimiter.isAllowed(clientIp)) {
           return socket.emit('error', 'Room creation limit reached. Please wait a minute.');
         }
-        await roomManager.createRoom(socket, name);
+        await roomManager.createRoom(socket, name, explicitPlayerId, reconnectToken, avatar, variant);
       });
     });
 
     // Join Room (Rate limited by client IP)
-    socket.on('join-room', (roomId, name, explicitPlayerId, reconnectToken) => {
+    socket.on('join-room', (roomId, name, explicitPlayerId, reconnectToken, avatar) => {
       safeHandle('join-room', async () => {
         if (!joinRoomLimiter.isAllowed(clientIp)) {
           return socket.emit('error', 'Too many join attempts. Please slow down.');
         }
-        await roomManager.joinRoom(socket, roomId, name, explicitPlayerId, reconnectToken);
+        await roomManager.joinRoom(socket, roomId, name, explicitPlayerId, reconnectToken, avatar);
       });
     });
 
@@ -100,6 +101,31 @@ export const setupSocketHandlers = async (
           return socket.emit('error', 'Missing reconnect authentication token');
         }
         await roomManager.reconnectPlayer(socket, roomId, playerId, reconnectToken);
+      });
+    });
+
+    // Quick Match Queue (Online public auto-matchmaking, rate-limited)
+    socket.on('quick-match:join', (payload, callback) => {
+      safeHandle('quick-match:join', async () => {
+        if (!quickMatchLimiter.isAllowed(clientIp)) {
+          const err = 'Too many matchmaking requests. Please wait a minute.';
+          socket.emit('error', err);
+          callback?.({ success: false, error: err });
+          return;
+        }
+        const name = payload && typeof payload.name === 'string' ? payload.name : '';
+        const avatar = payload ? payload.avatar : undefined;
+        await roomManager.joinQuickMatch(socket, name, avatar, callback);
+      });
+    });
+
+    socket.on('quick-match:cancel', (callback) => {
+      safeHandle('quick-match:cancel', () => {
+        if (!actionRateLimiter.isAllowed(socket.id)) {
+          callback?.({ success: false, error: 'Rate limit exceeded' });
+          return;
+        }
+        roomManager.cancelQuickMatch(socket, callback);
       });
     });
 
@@ -141,6 +167,14 @@ export const setupSocketHandlers = async (
       safeHandle('set-rounds', async () => {
         if (!actionRateLimiter.isAllowed(socket.id)) return;
         await roomManager.setRounds(socket, roomId, rounds);
+      });
+    });
+
+    // Set Game Variant (Classic / Speed Blitz / Blackout)
+    socket.on('set-variant', (roomId, variant) => {
+      safeHandle('set-variant', async () => {
+        if (!actionRateLimiter.isAllowed(socket.id)) return;
+        await roomManager.setVariant(socket, roomId, variant);
       });
     });
 

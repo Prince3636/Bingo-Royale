@@ -1,13 +1,22 @@
 import crypto from 'crypto';
 import { Server, Socket } from 'socket.io';
 import { GameState, Player, ChatMessage, ClientToServerEvents, ServerToClientEvents, AckCallback } from '../src/types/game';
-import { generateBingoBoard, checkBingo } from '../src/utils/bingo';
+import { generateBingoBoard, checkBingo, hasPlayerWon, normalizeMatchVariant, getTurnSecondsForVariant } from '../src/utils/bingo';
 import { IGameStateStore, MemoryGameStateStore } from './game-store';
 import { TurnTimerService } from './services/turn-timer.service';
 import { BotService } from './services/bot.service';
 import { ChatService } from './services/chat.service';
 import { config } from './config';
 import { logger } from './logger';
+
+interface QuickMatchEntry {
+  socketId: string;
+  socket: Socket;
+  name: string;
+  avatar: string;
+  joinedAt: number;
+  timeout: NodeJS.Timeout;
+}
 
 export class RoomManager {
   private io: Server<ClientToServerEvents, ServerToClientEvents>;
@@ -16,15 +25,19 @@ export class RoomManager {
   private disconnectTimers: Map<string, NodeJS.Timeout> = new Map();
   private botTimers: Map<string, NodeJS.Timeout> = new Map();
   private roundTimers: Map<string, NodeJS.Timeout> = new Map();
+  private quickMatchQueue: Map<string, QuickMatchEntry> = new Map();
+  private quickMatchTimeoutMs: number;
   private turnTimerService: TurnTimerService;
   private cleanupInterval: NodeJS.Timeout;
 
   constructor(
     io: Server<ClientToServerEvents, ServerToClientEvents>,
-    store: IGameStateStore = new MemoryGameStateStore()
+    store: IGameStateStore = new MemoryGameStateStore(),
+    quickMatchTimeoutMs: number = 10000
   ) {
     this.io = io;
     this.store = store;
+    this.quickMatchTimeoutMs = quickMatchTimeoutMs;
     this.turnTimerService = new TurnTimerService(config.TURN_TIME_LIMIT_SECONDS);
 
     // Periodic sweep for abandoned or expired rooms
@@ -56,6 +69,303 @@ export class RoomManager {
 
   public async getActiveRoomCount(): Promise<number> {
     return await this.store.getRoomCount();
+  }
+
+  public getQuickMatchQueueSize(): number {
+    return this.quickMatchQueue.size;
+  }
+
+  private sanitizeAvatar(avatar: unknown): string {
+    return typeof avatar === 'string' && avatar.trim().length > 0 && avatar.trim().length <= 8
+      ? avatar.trim()
+      : '👑';
+  }
+
+  public async joinQuickMatch(
+    socket: Socket,
+    rawName: unknown,
+    avatar?: unknown,
+    callback?: AckCallback
+  ): Promise<void> {
+    if (this.socketToPlayer.has(socket.id)) {
+      const err = 'You are already in an active room.';
+      socket.emit('error', err);
+      callback?.({ success: false, error: err });
+      return;
+    }
+
+    if (this.quickMatchQueue.has(socket.id)) {
+      socket.emit('quick-match:status', {
+        inQueue: true,
+        playersWaiting: this.quickMatchQueue.size,
+        timeoutMs: this.quickMatchTimeoutMs,
+      });
+      callback?.({ success: true });
+      return;
+    }
+
+    const cleanName = (typeof rawName === 'string' ? rawName : '').trim().slice(0, 30);
+    if (!cleanName) {
+      const err = 'Player name cannot be empty';
+      socket.emit('error', err);
+      callback?.({ success: false, error: err });
+      return;
+    }
+
+    const roomCount = await this.store.getRoomCount();
+    if (roomCount >= config.MAX_ACTIVE_ROOMS) {
+      const err = 'Server at maximum room capacity. Please try again later.';
+      socket.emit('error', err);
+      callback?.({ success: false, error: err });
+      return;
+    }
+
+    const cleanAvatar = this.sanitizeAvatar(avatar);
+    const timeout = setTimeout(() => {
+      this.handleQuickMatchTimeout(socket.id).catch(err => {
+        logger.error('Error in quick match timeout', { socketId: socket.id, error: String(err) });
+      });
+    }, this.quickMatchTimeoutMs);
+    if (typeof timeout.unref === 'function') {
+      timeout.unref();
+    }
+
+    this.quickMatchQueue.set(socket.id, {
+      socketId: socket.id,
+      socket,
+      name: cleanName,
+      avatar: cleanAvatar,
+      joinedAt: Date.now(),
+      timeout,
+    });
+
+    logger.info('Player joined Quick Match queue', {
+      socketId: socket.id,
+      name: cleanName,
+      queueSize: this.quickMatchQueue.size,
+    });
+
+    callback?.({ success: true });
+
+    // Match immediately once 2-5 players are waiting
+    if (this.quickMatchQueue.size >= 2) {
+      await this.formQuickMatchRoom(false);
+    } else {
+      socket.emit('quick-match:status', {
+        inQueue: true,
+        playersWaiting: this.quickMatchQueue.size,
+        timeoutMs: this.quickMatchTimeoutMs,
+      });
+    }
+  }
+
+  public cancelQuickMatch(socket: Socket, callback?: AckCallback): void {
+    const entry = this.quickMatchQueue.get(socket.id);
+    if (entry) {
+      clearTimeout(entry.timeout);
+      this.quickMatchQueue.delete(socket.id);
+      logger.info('Player left Quick Match queue', {
+        socketId: socket.id,
+        queueSize: this.quickMatchQueue.size,
+      });
+    }
+
+    socket.emit('quick-match:status', {
+      inQueue: false,
+      playersWaiting: this.quickMatchQueue.size,
+      timeoutMs: this.quickMatchTimeoutMs,
+    });
+    callback?.({ success: true });
+  }
+
+  private async handleQuickMatchTimeout(socketId: string): Promise<void> {
+    const entry = this.quickMatchQueue.get(socketId);
+    if (!entry) return;
+
+    if (!entry.socket.connected) {
+      clearTimeout(entry.timeout);
+      this.quickMatchQueue.delete(socketId);
+      return;
+    }
+
+    if (this.quickMatchQueue.size >= 2) {
+      await this.formQuickMatchRoom(false);
+      return;
+    }
+
+    // Timeout reached with single player: remove from queue and fill room with AI bots
+    clearTimeout(entry.timeout);
+    this.quickMatchQueue.delete(socketId);
+    await this.createAndStartQuickMatchRoom([entry], true);
+  }
+
+  private async formQuickMatchRoom(fillWithBots: boolean): Promise<void> {
+    while (this.quickMatchQueue.size >= 2 || (fillWithBots && this.quickMatchQueue.size === 1)) {
+      const batch: QuickMatchEntry[] = [];
+      for (const [sId, entry] of this.quickMatchQueue.entries()) {
+        clearTimeout(entry.timeout);
+        this.quickMatchQueue.delete(sId);
+        if (entry.socket.connected && !this.socketToPlayer.has(sId)) {
+          batch.push(entry);
+          if (batch.length >= config.MAX_PLAYERS_PER_ROOM) {
+            break;
+          }
+        }
+      }
+
+      if (batch.length === 0) break;
+
+      if (batch.length === 1 && !fillWithBots) {
+        // Only 1 connected player left in this batch; re-queue them safely
+        const solo = batch[0];
+        const timeout = setTimeout(() => {
+          this.handleQuickMatchTimeout(solo.socketId).catch(err => {
+            logger.error('Error in quick match timeout', { socketId: solo.socketId, error: String(err) });
+          });
+        }, this.quickMatchTimeoutMs);
+        if (typeof timeout.unref === 'function') timeout.unref();
+        this.quickMatchQueue.set(solo.socketId, { ...solo, timeout });
+        solo.socket.emit('quick-match:status', {
+          inQueue: true,
+          playersWaiting: this.quickMatchQueue.size,
+          timeoutMs: this.quickMatchTimeoutMs,
+        });
+        break;
+      }
+
+      await this.createAndStartQuickMatchRoom(batch, fillWithBots || batch.length < 2);
+    }
+  }
+
+  private async createAndStartQuickMatchRoom(
+    entries: QuickMatchEntry[],
+    addBots: boolean
+  ): Promise<GameState | null> {
+    const roomCount = await this.store.getRoomCount();
+    if (roomCount >= config.MAX_ACTIVE_ROOMS) {
+      for (const entry of entries) {
+        entry.socket.emit('error', 'Server at maximum room capacity. Please try again later.');
+        entry.socket.emit('quick-match:status', {
+          inQueue: false,
+          playersWaiting: this.quickMatchQueue.size,
+          timeoutMs: this.quickMatchTimeoutMs,
+        });
+      }
+      return null;
+    }
+
+    const roomId = this.generateId(6);
+    const usedNames = new Set<string>();
+    const players: Player[] = [];
+    const tokensByPlayerId = new Map<string, { entry: QuickMatchEntry; token: string }>();
+
+    entries.forEach((entry, index) => {
+      let uniqueName = entry.name;
+      let suffix = 2;
+      while (usedNames.has(uniqueName.toLowerCase())) {
+        uniqueName = `${entry.name.slice(0, 26)}_${suffix++}`;
+      }
+      usedNames.add(uniqueName.toLowerCase());
+
+      const playerId = `p_${crypto.randomUUID()}`;
+      const reconnectToken = this.generateSecureToken();
+      const marked = Array(5).fill(null).map(() => Array(5).fill(false));
+      marked[2][2] = true;
+
+      players.push({
+        id: playerId,
+        socketId: entry.socketId,
+        name: uniqueName,
+        avatar: entry.avatar,
+        isHost: index === 0,
+        isBot: false,
+        board: generateBingoBoard(),
+        marked,
+        completedLines: 0,
+        score: 0,
+        connected: true,
+        ready: true,
+      });
+
+      tokensByPlayerId.set(playerId, { entry, token: reconnectToken });
+    });
+
+    // Fill with 2 smart AI bots on 10s timeout when playing solo
+    if (addBots) {
+      const botsToAdd = Math.min(2, config.MAX_PLAYERS_PER_ROOM - players.length);
+      for (let i = 0; i < botsToAdd; i++) {
+        const botId = `bot_${this.generateId(5)}`;
+        const botName = BotService.getNextBotName(players);
+        const marked = Array(5).fill(null).map(() => Array(5).fill(false));
+        marked[2][2] = true;
+        players.push({
+          id: botId,
+          socketId: null,
+          name: botName,
+          avatar: '🤖',
+          isHost: false,
+          isBot: true,
+          board: generateBingoBoard(),
+          marked,
+          completedLines: 0,
+          score: 0,
+          connected: true,
+          ready: true,
+        });
+      }
+    }
+
+    const initialPlayer = players[Math.floor(Math.random() * players.length)] || players[0];
+    const now = Date.now();
+    const room: GameState = {
+      roomId,
+      players,
+      drawnNumbers: [],
+      currentTurn: initialPlayer.id,
+      status: 'playing',
+      winner: null,
+      currentRound: 1,
+      targetRounds: 1,
+      overallWinner: null,
+      lastActivity: now,
+      turnId: 1,
+      turnStartedAt: now,
+      turnDeadline: now + config.TURN_TIME_LIMIT_SECONDS * 1000,
+    };
+
+    await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
+
+    for (const [playerId, meta] of tokensByPlayerId.entries()) {
+      await this.store.savePlayerToken(roomId, playerId, meta.token, config.ROOM_TTL_MS);
+      this.socketToPlayer.set(meta.entry.socketId, { roomId, playerId });
+      meta.entry.socket.join(roomId);
+      meta.entry.socket.emit('session-init', {
+        sessionId: meta.entry.socketId,
+        playerId,
+        reconnectToken: meta.token,
+        roomId,
+      });
+      meta.entry.socket.emit('quick-match:matched', {
+        roomId,
+        filledWithBots: addBots,
+      });
+    }
+
+    this.scheduleTurnTimer(roomId, 1, initialPlayer.id);
+    await this.broadcastRoom(roomId, room);
+
+    logger.info('Quick Match room formed and started', {
+      roomId,
+      humanCount: entries.length,
+      totalPlayers: players.length,
+      filledWithBots: addBots,
+    });
+
+    if (initialPlayer.isBot) {
+      this.scheduleBotTurn(roomId);
+    }
+
+    return room;
   }
 
   public validateBoard(board: unknown): board is number[][] {
@@ -90,7 +400,63 @@ export class RoomManager {
     return true;
   }
 
-  public async createRoom(socket: Socket, playerName: string): Promise<GameState | null> {
+  /**
+   * Sanitizes the room state for a specific recipient during active gameplay.
+   * Prevents client-side inspect / WebSocket eavesdropping on opponents' uncalled cards.
+   */
+  public sanitizeRoomForPlayer(room: GameState, recipientPlayerId?: string): GameState {
+    if (room.status !== 'playing') {
+      return room;
+    }
+    return {
+      ...room,
+      players: room.players.map(p => {
+        if (recipientPlayerId && p.id === recipientPlayerId) {
+          return p;
+        }
+        return {
+          ...p,
+          board: Array(5).fill(null).map(() => Array(5).fill(0))
+        };
+      })
+    };
+  }
+
+  /**
+   * Broadcasts room updates to all connected sockets in a room,
+   * masking opponent boards when active gameplay is in progress.
+   */
+  public async broadcastRoom(roomId: string, room: GameState): Promise<void> {
+    if (room.status !== 'playing') {
+      this.io.to(roomId).emit('room-update', room);
+      return;
+    }
+
+    try {
+      const sockets = await this.io.in(roomId).fetchSockets();
+      if (!sockets || sockets.length === 0) {
+        this.io.to(roomId).emit('room-update', room);
+        return;
+      }
+      for (const s of sockets) {
+        const playerMapping = this.socketToPlayer.get(s.id);
+        const player = room.players.find(p => p.socketId === s.id || (playerMapping && p.id === playerMapping.playerId));
+        const sanitized = this.sanitizeRoomForPlayer(room, player?.id);
+        s.emit('room-update', sanitized);
+      }
+    } catch {
+      this.io.to(roomId).emit('room-update', room);
+    }
+  }
+
+  public async createRoom(
+    socket: Socket,
+    playerName: string,
+    _explicitPlayerId?: string,
+    _reconnectToken?: string,
+    avatar?: unknown,
+    variant?: unknown
+  ): Promise<GameState | null> {
     const roomCount = await this.store.getRoomCount();
     if (roomCount >= config.MAX_ACTIVE_ROOMS) {
       socket.emit('error', 'Server at maximum room capacity. Please try again later.');
@@ -103,6 +469,7 @@ export class RoomManager {
       return null;
     }
 
+    const cleanAvatar = typeof avatar === 'string' && avatar.trim().length <= 8 ? avatar.trim() : '👑';
     const roomId = this.generateId(6);
     const playerId = `p_${crypto.randomUUID()}`;
     const reconnectToken = this.generateSecureToken();
@@ -115,6 +482,7 @@ export class RoomManager {
       id: playerId,
       socketId: socket.id,
       name: cleanName,
+      avatar: cleanAvatar,
       isHost: true,
       isBot: false,
       board: hostBoard,
@@ -125,6 +493,9 @@ export class RoomManager {
       ready: false
     };
 
+    const gameVariant = normalizeMatchVariant(variant);
+    const turnTimeLimitSeconds = getTurnSecondsForVariant(gameVariant, config.TURN_TIME_LIMIT_SECONDS);
+
     const room: GameState = {
       roomId,
       players: [host],
@@ -134,6 +505,8 @@ export class RoomManager {
       winner: null,
       currentRound: 1,
       targetRounds: 1,
+      gameVariant,
+      turnTimeLimitSeconds,
       overallWinner: null,
       lastActivity: Date.now()
     };
@@ -161,10 +534,12 @@ export class RoomManager {
     roomIdInput: string,
     playerName: string,
     explicitPlayerId?: string,
-    reconnectToken?: string
+    reconnectToken?: string,
+    avatar?: unknown
   ): Promise<GameState | null> {
     const cleanRoomId = (typeof roomIdInput === 'string' ? roomIdInput : '').trim().toUpperCase();
     const cleanName = (typeof playerName === 'string' ? playerName : '').trim().slice(0, 30);
+    const cleanAvatar = typeof avatar === 'string' && avatar.trim().length <= 8 ? avatar.trim() : '👑';
 
     const room = await this.store.getRoom(cleanRoomId);
     if (!room) {
@@ -211,6 +586,7 @@ export class RoomManager {
       id: playerId,
       socketId: socket.id,
       name: cleanName,
+      avatar: cleanAvatar,
       isHost: false,
       isBot: false,
       board,
@@ -414,6 +790,24 @@ export class RoomManager {
     this.io.to(roomId).emit('room-update', room);
   }
 
+  public async setVariant(socket: Socket, roomId: string, variant: unknown): Promise<void> {
+    const room = await this.store.getRoom(roomId);
+    if (!room || room.status !== 'waiting') return;
+
+    const mapping = this.socketToPlayer.get(socket.id);
+    if (!mapping || mapping.roomId !== roomId) return;
+
+    const player = room.players.find(p => p.id === mapping.playerId);
+    if (!player || !player.isHost) return;
+
+    const cleanVariant = normalizeMatchVariant(variant);
+    room.gameVariant = cleanVariant;
+    room.turnTimeLimitSeconds = getTurnSecondsForVariant(cleanVariant, config.TURN_TIME_LIMIT_SECONDS);
+    room.lastActivity = Date.now();
+    await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
+    this.io.to(roomId).emit('room-update', room);
+  }
+
   public async startGame(
     socket: Socket,
     roomId: string,
@@ -495,20 +889,22 @@ export class RoomManager {
     const initialPlayer = connectedPlayers[Math.floor(Math.random() * connectedPlayers.length)] || room.players[0];
     room.currentTurn = initialPlayer.id;
 
-    // Start server-authoritative turn timer (Requirement 18, 19, 20)
+    // Start server-authoritative turn timer (configurable for Speed Blitz 5s vs Classic 15s)
+    const turnSeconds = room.turnTimeLimitSeconds || getTurnSecondsForVariant(room.gameVariant || 'classic', config.TURN_TIME_LIMIT_SECONDS);
+    room.turnTimeLimitSeconds = turnSeconds;
     room.turnId = 1;
     room.turnStartedAt = Date.now();
-    room.turnDeadline = room.turnStartedAt + (config.TURN_TIME_LIMIT_SECONDS * 1000);
+    room.turnDeadline = room.turnStartedAt + (turnSeconds * 1000);
 
     this.clearTurnTimer(roomId);
-    this.scheduleTurnTimer(roomId, room.turnId, initialPlayer.id);
+    this.scheduleTurnTimer(roomId, room.turnId, initialPlayer.id, turnSeconds);
 
     await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
-    this.io.to(roomId).emit('room-update', room);
-    logger.info('Game started', { roomId, currentTurn: room.currentTurn, rounds: room.targetRounds });
+    await this.broadcastRoom(roomId, room);
+    logger.info('Game started', { roomId, currentTurn: room.currentTurn, rounds: room.targetRounds, variant: room.gameVariant || 'classic' });
 
     if (initialPlayer.isBot) {
-      this.scheduleBotTurn(roomId);
+      this.scheduleBotTurn(roomId, turnSeconds);
     }
 
     callback?.({ success: true });
@@ -519,10 +915,10 @@ export class RoomManager {
     this.turnTimerService.clearTimer(roomId);
   }
 
-  private scheduleTurnTimer(roomId: string, turnId: number, playerId: string): void {
+  private scheduleTurnTimer(roomId: string, turnId: number, playerId: string, durationSeconds?: number): void {
     this.turnTimerService.scheduleTimer(roomId, turnId, playerId, async (rId, tId, pId) => {
       await this.handleTurnTimeout(rId, tId, pId);
-    });
+    }, durationSeconds);
   }
 
   public async handleTurnTimeout(roomId: string, turnId: number, playerId: string): Promise<void> {
@@ -542,7 +938,7 @@ export class RoomManager {
 
     await this.advanceTurn(roomId, room);
     await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
-    this.io.to(roomId).emit('room-update', room);
+    await this.broadcastRoom(roomId, room);
   }
 
   public async markNumber(socket: Socket, roomId: string, r: unknown, c: unknown): Promise<void> {
@@ -589,13 +985,14 @@ export class RoomManager {
           p.completedLines = checkBingo(p.marked);
         });
 
-        // Check winner: current-turn player gets priority, then others
-        if (player.completedLines >= 5 && !room.winner) {
+        // Check winner: current-turn player gets priority, then others (respects Classic 5-line & Blackout 25-cell modes)
+        const activeVariant = room.gameVariant || 'classic';
+        if (hasPlayerWon(player.marked, player.completedLines, activeVariant) && !room.winner) {
           this.handleRoundWinner(roomId, room, player);
         }
         if (!room.winner) {
           for (const p of room.players) {
-            if (p.id !== player.id && p.completedLines >= 5) {
+            if (p.id !== player.id && hasPlayerWon(p.marked, p.completedLines, activeVariant)) {
               this.handleRoundWinner(roomId, room, p);
               break;
             }
@@ -607,29 +1004,29 @@ export class RoomManager {
         }
 
         await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
-        this.io.to(roomId).emit('room-update', room);
+        await this.broadcastRoom(roomId, room);
       } else if (!player.marked[r][c]) {
         // Marking already drawn number on turn
         player.marked[r][c] = true;
         player.completedLines = checkBingo(player.marked);
-        if (player.completedLines >= 5 && !room.winner) {
+        if (hasPlayerWon(player.marked, player.completedLines, room.gameVariant || 'classic') && !room.winner) {
           this.handleRoundWinner(roomId, room, player);
         }
         room.lastActivity = Date.now();
         await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
-        this.io.to(roomId).emit('room-update', room);
+        await this.broadcastRoom(roomId, room);
       }
     } else {
       // Not my turn: can only mark if already drawn
       if (room.drawnNumbers.includes(num) && !player.marked[r][c]) {
         player.marked[r][c] = true;
         player.completedLines = checkBingo(player.marked);
-        if (player.completedLines >= 5 && !room.winner) {
+        if (hasPlayerWon(player.marked, player.completedLines, room.gameVariant || 'classic') && !room.winner) {
           this.handleRoundWinner(roomId, room, player);
         }
         room.lastActivity = Date.now();
         await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
-        this.io.to(roomId).emit('room-update', room);
+        await this.broadcastRoom(roomId, room);
       }
     }
   }
@@ -646,29 +1043,32 @@ export class RoomManager {
     const nextIdx = (currentIdx + 1) % eligiblePlayers.length;
     const nextPlayer = eligiblePlayers[nextIdx];
 
+    const turnSeconds = room.turnTimeLimitSeconds || getTurnSecondsForVariant(room.gameVariant || 'classic', config.TURN_TIME_LIMIT_SECONDS);
+    room.turnTimeLimitSeconds = turnSeconds;
     room.currentTurn = nextPlayer.id;
     room.turnId = (room.turnId || 0) + 1;
     room.turnStartedAt = Date.now();
-    room.turnDeadline = room.turnStartedAt + (config.TURN_TIME_LIMIT_SECONDS * 1000);
+    room.turnDeadline = room.turnStartedAt + (turnSeconds * 1000);
 
-    this.scheduleTurnTimer(roomId, room.turnId, nextPlayer.id);
+    this.scheduleTurnTimer(roomId, room.turnId, nextPlayer.id, turnSeconds);
 
     if (nextPlayer.isBot) {
-      this.scheduleBotTurn(roomId);
+      this.scheduleBotTurn(roomId, turnSeconds);
     }
   }
 
-  private scheduleBotTurn(roomId: string): void {
+  private scheduleBotTurn(roomId: string, turnSeconds: number = 15): void {
     if (this.botTimers.has(roomId)) {
       clearTimeout(this.botTimers.get(roomId)!);
       this.botTimers.delete(roomId);
     }
 
+    const delayMs = turnSeconds <= 5 ? 900 : 1500;
     const timer = setTimeout(() => {
       this.executeBotTurn(roomId).catch(err => {
         logger.error('Error executing bot turn', { roomId, error: String(err) });
       });
-    }, 1500);
+    }, delayMs);
 
     this.botTimers.set(roomId, timer);
   }
@@ -704,12 +1104,13 @@ export class RoomManager {
       });
 
       // Check winner: bot (current turn) gets priority, then others
-      if (bot.completedLines >= 5 && !room.winner) {
+      const activeVariant = room.gameVariant || 'classic';
+      if (hasPlayerWon(bot.marked, bot.completedLines, activeVariant) && !room.winner) {
         this.handleRoundWinner(roomId, room, bot);
       }
       if (!room.winner) {
         for (const p of room.players) {
-          if (p.id !== bot.id && p.completedLines >= 5) {
+          if (p.id !== bot.id && hasPlayerWon(p.marked, p.completedLines, activeVariant)) {
             this.handleRoundWinner(roomId, room, p);
             break;
           }
@@ -722,7 +1123,7 @@ export class RoomManager {
     }
 
     await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
-    this.io.to(roomId).emit('room-update', room);
+    await this.broadcastRoom(roomId, room);
   }
 
   private handleRoundWinner(roomId: string, room: GameState, player: Player): void {
@@ -774,18 +1175,20 @@ export class RoomManager {
 
     const activePlayers = room.players.filter(p => p.connected || p.isBot);
     const nextTurnPlayer = activePlayers[Math.floor(Math.random() * activePlayers.length)] || room.players[0];
+    const turnSeconds = room.turnTimeLimitSeconds || getTurnSecondsForVariant(room.gameVariant || 'classic', config.TURN_TIME_LIMIT_SECONDS);
+    room.turnTimeLimitSeconds = turnSeconds;
     room.currentTurn = nextTurnPlayer.id;
     room.turnId = (room.turnId || 0) + 1;
     room.turnStartedAt = Date.now();
-    room.turnDeadline = room.turnStartedAt + (config.TURN_TIME_LIMIT_SECONDS * 1000);
+    room.turnDeadline = room.turnStartedAt + (turnSeconds * 1000);
 
-    this.scheduleTurnTimer(roomId, room.turnId, nextTurnPlayer.id);
+    this.scheduleTurnTimer(roomId, room.turnId, nextTurnPlayer.id, turnSeconds);
 
     await this.store.saveRoom(roomId, room, config.ROOM_TTL_MS);
-    this.io.to(roomId).emit('room-update', room);
+    await this.broadcastRoom(roomId, room);
 
     if (nextTurnPlayer.isBot) {
-      this.scheduleBotTurn(roomId);
+      this.scheduleBotTurn(roomId, turnSeconds);
     }
   }
 
@@ -838,6 +1241,7 @@ export class RoomManager {
       id: botId,
       socketId: null,
       name: botName,
+      avatar: '🤖',
       isHost: false,
       isBot: true,
       board: botBoard,
@@ -1035,6 +1439,17 @@ export class RoomManager {
   }
 
   public async handleSocketDisconnect(socket: Socket): Promise<void> {
+    // Immediately purge disconnected player from Quick Match queue
+    if (this.quickMatchQueue.has(socket.id)) {
+      const entry = this.quickMatchQueue.get(socket.id)!;
+      clearTimeout(entry.timeout);
+      this.quickMatchQueue.delete(socket.id);
+      logger.info('Removed disconnected socket from Quick Match queue', {
+        socketId: socket.id,
+        queueSize: this.quickMatchQueue.size,
+      });
+    }
+
     const mapping = this.socketToPlayer.get(socket.id);
     if (!mapping) return;
 
@@ -1182,6 +1597,8 @@ export class RoomManager {
     logger.info('RoomManager shutting down, cleaning all timers and rooms');
     clearInterval(this.cleanupInterval);
     this.turnTimerService.clearAll();
+    this.quickMatchQueue.forEach(entry => clearTimeout(entry.timeout));
+    this.quickMatchQueue.clear();
     this.botTimers.forEach(t => clearTimeout(t));
     this.roundTimers.forEach(t => clearTimeout(t));
     this.disconnectTimers.forEach(t => clearTimeout(t));

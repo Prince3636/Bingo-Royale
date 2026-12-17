@@ -1,5 +1,5 @@
-import { GameState, Player, ChatMessage, SessionInitPayload } from '../types/game';
-import { checkBingo, generateBingoBoard } from './bingo';
+import { GameState, Player, ChatMessage, SessionInitPayload, MatchVariant } from '../types/game';
+import { checkBingo, generateBingoBoard, hasPlayerWon, normalizeMatchVariant, getTurnSecondsForVariant } from './bingo';
 
 export interface LocalRoomManagerCallbacks {
   broadcast: (event: string, data: any) => void;
@@ -29,10 +29,18 @@ export class LocalRoomManager {
     return this.room;
   }
 
-  public createRoom(hostName: string, hostPlayerId?: string): { room: GameState; playerId: string; token: string } {
+  public createRoom(
+    hostName: string,
+    hostPlayerId?: string,
+    avatar?: string,
+    variant?: MatchVariant
+  ): { room: GameState; playerId: string; token: string } {
     this.destroy();
 
     const cleanName = hostName.trim().slice(0, 30) || 'Host';
+    const cleanAvatar = avatar || '👑';
+    const gameVariant = normalizeMatchVariant(variant);
+    const turnTimeLimitSeconds = getTurnSecondsForVariant(gameVariant, this.TURN_TIME_LIMIT_SECONDS);
     const roomId = 'LOCAL_' + Math.random().toString(36).substring(2, 6).toUpperCase();
     const playerId = hostPlayerId || `p_${Math.random().toString(36).substring(2, 10)}`;
     const token = `tok_${Math.random().toString(36).substring(2, 14)}`;
@@ -41,6 +49,7 @@ export class LocalRoomManager {
       id: playerId,
       socketId: 'host_local',
       name: cleanName,
+      avatar: cleanAvatar,
       isHost: true,
       isBot: false,
       board: generateBingoBoard(),
@@ -61,6 +70,8 @@ export class LocalRoomManager {
       winner: null,
       currentRound: 1,
       targetRounds: 1,
+      gameVariant,
+      turnTimeLimitSeconds,
       overallWinner: null,
       lastActivity: Date.now()
     };
@@ -77,7 +88,8 @@ export class LocalRoomManager {
     clientId: string,
     playerName: string,
     explicitPlayerId?: string,
-    reconnectToken?: string
+    reconnectToken?: string,
+    avatar?: string
   ): { success: boolean; error?: string; playerId?: string; token?: string } {
     if (!this.room) {
       return { success: false, error: 'Local game room does not exist' };
@@ -99,6 +111,7 @@ export class LocalRoomManager {
     }
 
     const cleanName = playerName.trim().slice(0, 30) || 'Player';
+    const cleanAvatar = avatar || '👑';
     const nameTaken = this.room.players.some(p => p.name.toLowerCase() === cleanName.toLowerCase());
     if (nameTaken) {
       return { success: false, error: `Name "${cleanName}" is already taken` };
@@ -111,6 +124,7 @@ export class LocalRoomManager {
       id: playerId,
       socketId: clientId,
       name: cleanName,
+      avatar: cleanAvatar,
       isHost: false,
       isBot: false,
       board: generateBingoBoard(),
@@ -286,6 +300,19 @@ export class LocalRoomManager {
     return { success: true };
   }
 
+  public setVariant(playerId: string, variant: unknown): { success: boolean; error?: string } {
+    if (!this.room || this.room.status !== 'waiting') return { success: false, error: 'Invalid state' };
+    const player = this.room.players.find(p => p.id === playerId);
+    if (!player || !player.isHost) return { success: false, error: 'Only host can change game mode' };
+
+    const cleanVariant = normalizeMatchVariant(variant);
+    this.room.gameVariant = cleanVariant;
+    this.room.turnTimeLimitSeconds = getTurnSecondsForVariant(cleanVariant, this.TURN_TIME_LIMIT_SECONDS);
+    this.room.lastActivity = Date.now();
+    this.notifyState();
+    return { success: true };
+  }
+
   public startGame(playerId: string): { success: boolean; error?: string } {
     if (!this.room || this.room.status !== 'waiting') {
       return { success: false, error: 'Room not in waiting state' };
@@ -309,15 +336,17 @@ export class LocalRoomManager {
     const initialPlayer = connectedPlayers[Math.floor(Math.random() * connectedPlayers.length)] || this.room.players[0];
     this.room.currentTurn = initialPlayer.id;
 
+    const turnSeconds = this.room.turnTimeLimitSeconds || getTurnSecondsForVariant(this.room.gameVariant || 'classic', this.TURN_TIME_LIMIT_SECONDS);
+    this.room.turnTimeLimitSeconds = turnSeconds;
     this.room.turnId = 1;
     this.room.turnStartedAt = Date.now();
-    this.room.turnDeadline = this.room.turnStartedAt + (this.TURN_TIME_LIMIT_SECONDS * 1000);
+    this.room.turnDeadline = this.room.turnStartedAt + (turnSeconds * 1000);
 
-    this.scheduleTurnTimer(this.room.turnId, initialPlayer.id);
+    this.scheduleTurnTimer(this.room.turnId, initialPlayer.id, turnSeconds);
     this.notifyState();
 
     if (initialPlayer.isBot) {
-      this.scheduleBotTurn();
+      this.scheduleBotTurn(turnSeconds);
     }
 
     return { success: true };
@@ -355,13 +384,14 @@ export class LocalRoomManager {
           p.completedLines = checkBingo(p.marked);
         });
 
-        // Check winner: active player first
-        if (player.completedLines >= 5 && !this.room.winner) {
+        // Check winner: active player first (Classic 5-line or Blackout 25-cell)
+        const activeVariant = this.room.gameVariant || 'classic';
+        if (hasPlayerWon(player.marked, player.completedLines, activeVariant) && !this.room.winner) {
           this.handleRoundWinner(player);
         }
         if (!this.room.winner) {
           for (const p of this.room.players) {
-            if (p.id !== player.id && p.completedLines >= 5) {
+            if (p.id !== player.id && hasPlayerWon(p.marked, p.completedLines, activeVariant)) {
               this.handleRoundWinner(p);
               break;
             }
@@ -377,7 +407,7 @@ export class LocalRoomManager {
       } else if (!player.marked[r][c]) {
         player.marked[r][c] = true;
         player.completedLines = checkBingo(player.marked);
-        if (player.completedLines >= 5 && !this.room.winner) {
+        if (hasPlayerWon(player.marked, player.completedLines, this.room.gameVariant || 'classic') && !this.room.winner) {
           this.handleRoundWinner(player);
         }
         this.notifyState();
@@ -388,7 +418,7 @@ export class LocalRoomManager {
       if (this.room.drawnNumbers.includes(num) && !player.marked[r][c]) {
         player.marked[r][c] = true;
         player.completedLines = checkBingo(player.marked);
-        if (player.completedLines >= 5 && !this.room.winner) {
+        if (hasPlayerWon(player.marked, player.completedLines, this.room.gameVariant || 'classic') && !this.room.winner) {
           this.handleRoundWinner(player);
         }
         this.notifyState();
@@ -427,20 +457,22 @@ export class LocalRoomManager {
     const nextIdx = (currentIdx + 1) % activePlayers.length;
     const nextPlayer = activePlayers[nextIdx];
 
+    const turnSeconds = this.room.turnTimeLimitSeconds || getTurnSecondsForVariant(this.room.gameVariant || 'classic', this.TURN_TIME_LIMIT_SECONDS);
+    this.room.turnTimeLimitSeconds = turnSeconds;
     this.room.currentTurn = nextPlayer.id;
     this.room.turnId = (this.room.turnId || 0) + 1;
     this.room.turnStartedAt = Date.now();
-    this.room.turnDeadline = this.room.turnStartedAt + (this.TURN_TIME_LIMIT_SECONDS * 1000);
+    this.room.turnDeadline = this.room.turnStartedAt + (turnSeconds * 1000);
 
-    this.scheduleTurnTimer(this.room.turnId, nextPlayer.id);
+    this.scheduleTurnTimer(this.room.turnId, nextPlayer.id, turnSeconds);
     this.notifyState();
 
     if (nextPlayer.isBot) {
-      this.scheduleBotTurn();
+      this.scheduleBotTurn(turnSeconds);
     }
   }
 
-  private scheduleTurnTimer(turnId: number, playerId: string): void {
+  private scheduleTurnTimer(turnId: number, playerId: string, turnSeconds: number = this.TURN_TIME_LIMIT_SECONDS): void {
     this.clearTurnTimer();
     this.turnTimer = setTimeout(() => {
       if (this.room && this.room.status === 'playing' && this.room.turnId === turnId && this.room.currentTurn === playerId) {
@@ -451,7 +483,7 @@ export class LocalRoomManager {
         });
         this.advanceTurn();
       }
-    }, this.TURN_TIME_LIMIT_SECONDS * 1000);
+    }, turnSeconds * 1000);
   }
 
   private clearTurnTimer(): void {
@@ -461,35 +493,72 @@ export class LocalRoomManager {
     }
   }
 
-  private scheduleBotTurn(): void {
+  private scheduleBotTurn(turnSeconds: number = 15): void {
     this.clearBotTimer();
+    const delayMs = turnSeconds <= 5 ? 900 : 1800;
     this.botTimer = setTimeout(() => {
       if (!this.room || this.room.status !== 'playing' || this.room.winner) return;
       const bot = this.room.players.find(p => p.id === this.room!.currentTurn && p.isBot);
       if (!bot) return;
 
-      const uncalledNums: number[] = [];
+      const candidates: { r: number; c: number; weight: number }[] = [];
+
+      const getLineScore = (markedCount: number): number => {
+        if (markedCount === 4) return 120;
+        if (markedCount === 3) return 35;
+        if (markedCount === 2) return 12;
+        if (markedCount === 1) return 4;
+        return 1;
+      };
+
       for (let r = 0; r < 5; r++) {
         for (let c = 0; c < 5; c++) {
           const n = bot.board[r][c];
           if (!this.room.drawnNumbers.includes(n)) {
-            uncalledNums.push(n);
+            let weight = 0;
+
+            // Row evaluation
+            let rowMarked = 0;
+            for (let col = 0; col < 5; col++) {
+              if (bot.marked[r][col]) rowMarked++;
+            }
+            weight += getLineScore(rowMarked);
+
+            // Col evaluation
+            let colMarked = 0;
+            for (let row = 0; row < 5; row++) {
+              if (bot.marked[row][c]) colMarked++;
+            }
+            weight += getLineScore(colMarked);
+
+            // Diagonal
+            if (r === c) {
+              let diagMarked = 0;
+              for (let i = 0; i < 5; i++) {
+                if (bot.marked[i][i]) diagMarked++;
+              }
+              weight += getLineScore(diagMarked);
+            }
+            if (r + c === 4) {
+              let antiMarked = 0;
+              for (let i = 0; i < 5; i++) {
+                if (bot.marked[i][4 - i]) antiMarked++;
+              }
+              weight += getLineScore(antiMarked);
+            }
+
+            weight += Math.random() * 4;
+            candidates.push({ r, c, weight });
           }
         }
       }
 
-      if (uncalledNums.length > 0) {
-        const pick = uncalledNums[Math.floor(Math.random() * uncalledNums.length)];
-        for (let r = 0; r < 5; r++) {
-          for (let c = 0; c < 5; c++) {
-            if (bot.board[r][c] === pick) {
-              this.markNumber(bot.id, r, c);
-              return;
-            }
-          }
-        }
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => b.weight - a.weight);
+        const best = candidates[0];
+        this.markNumber(bot.id, best.r, best.c);
       }
-    }, 1800);
+    }, delayMs);
   }
 
   private clearBotTimer(): void {
@@ -512,6 +581,7 @@ export class LocalRoomManager {
       id: botId,
       socketId: `bot_socket_${botId}`,
       name: `Bot ${botNum}`,
+      avatar: '🤖',
       isHost: false,
       isBot: true,
       board: generateBingoBoard(),
@@ -632,7 +702,36 @@ export class LocalRoomManager {
   private notifyState(): void {
     if (!this.room) return;
     const snapshot: GameState = JSON.parse(JSON.stringify(this.room));
-    this.callbacks.broadcast('room-update', snapshot);
     this.callbacks.onRoomStateChange?.(snapshot);
+
+    if (this.room.status !== 'playing') {
+      this.callbacks.broadcast('room-update', snapshot);
+      return;
+    }
+
+    if (this.clientToPlayer.size === 0) {
+      this.callbacks.broadcast('room-update', snapshot);
+      return;
+    }
+
+    // Broadcast sanitized game state per connected local LAN client
+    for (const [clientId, playerId] of this.clientToPlayer.entries()) {
+      const sanitized = this.sanitizeRoomForPlayer(snapshot, playerId);
+      this.callbacks.sendToClient(clientId, 'room-update', sanitized);
+    }
+  }
+
+  private sanitizeRoomForPlayer(room: GameState, recipientPlayerId?: string): GameState {
+    if (room.status !== 'playing') return room;
+    return {
+      ...room,
+      players: room.players.map(p => {
+        if (recipientPlayerId && p.id === recipientPlayerId) return p;
+        return {
+          ...p,
+          board: Array(5).fill(null).map(() => Array(5).fill(0))
+        };
+      })
+    };
   }
 }

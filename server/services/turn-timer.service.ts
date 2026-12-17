@@ -21,15 +21,20 @@ export class TurnTimerService {
     roomId: string,
     turnId: number,
     playerId: string,
-    onTimeout: TurnTimeoutCallback
+    onTimeout: TurnTimeoutCallback,
+    durationSeconds?: number
   ): void {
     this.clearTimer(roomId);
+
+    const seconds = typeof durationSeconds === 'number' && durationSeconds > 0
+      ? durationSeconds
+      : this.timeLimitSeconds;
 
     const timer = setTimeout(() => {
       onTimeout(roomId, turnId, playerId).catch(err => {
         logger.error('Error in TurnTimerService timeout handler', { roomId, error: String(err) });
       });
-    }, this.timeLimitSeconds * 1000);
+    }, seconds * 1000);
 
     this.turnTimers.set(roomId, timer);
   }

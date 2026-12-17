@@ -5,7 +5,8 @@ import {
   ServerToClientEvents,
   ClientToServerEvents,
   ConnectionStatus,
-  SessionInitPayload
+  SessionInitPayload,
+  MatchVariant
 } from '../types/game';
 import { LocalServer } from './localServer';
 import { LocalRoomManager } from './localRoomManager';
@@ -21,6 +22,9 @@ export interface TransportEvents {
   onTurnTimeout: (data: { playerId: string; name: string }) => void;
   onError: (error: string) => void;
   onConnectionChange: (status: ConnectionStatus) => void;
+  onPingChange?: (latencyMs: number) => void;
+  onQuickMatchStatus?: (data: { inQueue: boolean; playersWaiting: number; timeoutMs: number }) => void;
+  onQuickMatchMatched?: (data: { roomId: string; filledWithBots: boolean }) => void;
 }
 
 export interface IGameTransport {
@@ -28,12 +32,15 @@ export interface IGameTransport {
   getSocket(): Socket<ServerToClientEvents, ClientToServerEvents> | null;
   connect(): Promise<void>;
   disconnect(): void;
-  createRoom(name: string): void;
-  joinRoom(roomId: string, name: string): void;
+  createRoom(name: string, avatar?: string, variant?: MatchVariant): void;
+  joinRoom(roomId: string, name: string, avatar?: string): void;
+  joinQuickMatch?(name: string, avatar?: string): Promise<{ success: boolean; error?: string }>;
+  cancelQuickMatch?(): Promise<{ success: boolean; error?: string }>;
   reconnectRoom(roomId: string, playerId: string, token: string): void;
   setPlayerReady(ready: boolean): Promise<{ success: boolean; error?: string }>;
   startGame(): Promise<{ success: boolean; error?: string }>;
   setRounds(rounds: number): void;
+  setVariant?(variant: MatchVariant): void;
   markNumber(r: number, c: number): void;
   setBoard(board: number[][]): void;
   sendMessage(text: string): void;
@@ -52,6 +59,8 @@ export class OnlineSocketTransport implements IGameTransport {
   private socket: Socket<ServerToClientEvents, ClientToServerEvents> | null = null;
   private serverUrl: string;
   private events: TransportEvents;
+  private pingInterval: ReturnType<typeof setInterval> | null = null;
+  private pingStartTime = 0;
 
   constructor(serverUrl: string, events: TransportEvents) {
     this.serverUrl = serverUrl;
@@ -81,6 +90,25 @@ export class OnlineSocketTransport implements IGameTransport {
 
     newSocket.on('connect', () => {
       this.events.onConnectionChange('connected');
+      if (this.events.onPingChange) {
+        this.pingStartTime = Date.now();
+        newSocket.emit('ping');
+      }
+    });
+
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    this.pingInterval = setInterval(() => {
+      if (this.socket && this.socket.connected && this.events.onPingChange) {
+        this.pingStartTime = Date.now();
+        this.socket.emit('ping');
+      }
+    }, 4500);
+
+    newSocket.on('pong', () => {
+      if (this.pingStartTime > 0 && this.events.onPingChange) {
+        const diff = Date.now() - this.pingStartTime;
+        this.events.onPingChange(diff);
+      }
     });
 
     newSocket.on('connect_error', (err) => {
@@ -103,22 +131,48 @@ export class OnlineSocketTransport implements IGameTransport {
     newSocket.on('player:reconnected', (data) => this.events.onPlayerReconnected(data));
     newSocket.on('room:kicked', (data) => this.events.onRoomKicked(data));
     newSocket.on('game:turn-timeout', (data) => this.events.onTurnTimeout(data));
+    newSocket.on('quick-match:status', (data) => this.events.onQuickMatchStatus?.(data));
+    newSocket.on('quick-match:matched', (data) => this.events.onQuickMatchMatched?.(data));
     newSocket.on('error', (msg) => this.events.onError(msg));
   }
 
   public disconnect(): void {
+    if (this.pingInterval) {
+      clearInterval(this.pingInterval);
+      this.pingInterval = null;
+    }
     if (this.socket) {
       this.socket.disconnect();
       this.socket = null;
     }
   }
 
-  public createRoom(name: string): void {
-    this.socket?.emit('create-room', name);
+  public createRoom(name: string, avatar?: string, variant?: MatchVariant): void {
+    this.socket?.emit('create-room', name, undefined, undefined, avatar, variant);
   }
 
-  public joinRoom(roomId: string, name: string): void {
-    this.socket?.emit('join-room', roomId, name);
+  public joinRoom(roomId: string, name: string, avatar?: string): void {
+    this.socket?.emit('join-room', roomId, name, undefined, undefined, avatar);
+  }
+
+  public joinQuickMatch(name: string, avatar?: string): Promise<{ success: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket || !this.socket.connected) {
+        resolve({ success: false, error: 'Not connected to server' });
+        return;
+      }
+      this.socket.emit('quick-match:join', { name, avatar }, (res) => resolve(res || { success: true }));
+    });
+  }
+
+  public cancelQuickMatch(): Promise<{ success: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      if (!this.socket) {
+        resolve({ success: true });
+        return;
+      }
+      this.socket.emit('quick-match:cancel', (res) => resolve(res || { success: true }));
+    });
   }
 
   public reconnectRoom(roomId: string, playerId: string, token: string): void {
@@ -142,6 +196,11 @@ export class OnlineSocketTransport implements IGameTransport {
   public setRounds(rounds: number): void {
     const roomId = fastCache.get<string>('bingo_room_id') || '';
     this.socket?.emit('set-rounds', roomId, rounds);
+  }
+
+  public setVariant(variant: MatchVariant): void {
+    const roomId = fastCache.get<string>('bingo_room_id') || '';
+    this.socket?.emit('set-variant', roomId, variant);
   }
 
   public markNumber(r: number, c: number): void {
@@ -232,6 +291,7 @@ export class LocalHostTransport implements IGameTransport {
 
   public async connect(): Promise<void> {
     this.events.onConnectionChange('connected');
+    this.events.onPingChange?.(1);
     this.setupListeners();
   }
 
@@ -256,7 +316,7 @@ export class LocalHostTransport implements IGameTransport {
   private handleClientAction(clientId: string, event: string, data: any): void {
     switch (event) {
       case 'join-room':
-        this.manager.joinRoom(clientId, data.name, data.playerId, data.reconnectToken);
+        this.manager.joinRoom(clientId, data.name, data.playerId, data.reconnectToken, data.avatar);
         break;
       case 'player:set-ready':
         this.manager.setPlayerReady(data.playerId, data.ready);
@@ -312,8 +372,8 @@ export class LocalHostTransport implements IGameTransport {
     this.events.onConnectionChange('disconnected');
   }
 
-  public createRoom(name: string): void {
-    const { room, playerId, token } = this.manager.createRoom(name);
+  public createRoom(name: string, avatar?: string, variant?: MatchVariant): void {
+    const { room, playerId, token } = this.manager.createRoom(name, undefined, avatar, variant);
     this.hostPlayerId = playerId;
 
     // Start native server with roomCode
@@ -349,6 +409,10 @@ export class LocalHostTransport implements IGameTransport {
 
   public setRounds(rounds: number): void {
     if (this.hostPlayerId) this.manager.setRounds(this.hostPlayerId, rounds);
+  }
+
+  public setVariant(variant: MatchVariant): void {
+    if (this.hostPlayerId) this.manager.setVariant(this.hostPlayerId, variant);
   }
 
   public markNumber(r: number, c: number): void {
@@ -433,6 +497,7 @@ export class LocalClientTransport implements IGameTransport {
       this.ws.onopen = () => {
         console.log('[LocalClient] Connected to Local Host successfully');
         this.events.onConnectionChange('connected');
+        this.events.onPingChange?.(3);
 
         if (this.reconnectInterval) {
           clearInterval(this.reconnectInterval);
@@ -547,9 +612,9 @@ export class LocalClientTransport implements IGameTransport {
 
   public createRoom(): void {}
 
-  public joinRoom(roomId: string, name: string): void {
+  public joinRoom(roomId: string, name: string, avatar?: string): void {
     this.cachedRoomId = roomId;
-    this.send('join-room', { name, roomId });
+    this.send('join-room', { name, roomId, avatar });
   }
 
   public reconnectRoom(roomId: string, playerId: string, token: string): void {
