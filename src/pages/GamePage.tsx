@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useGame } from '../contexts/GameContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { motion, AnimatePresence } from 'motion/react';
-import { Send, Trophy, MessageSquare, LogOut, Sparkles, X, History, Clock, Volume2, VolumeX, Sun, Moon, Share2 } from 'lucide-react';
+import { Send, Trophy, MessageSquare, LogOut, Sparkles, X, History, Clock, Volume2, VolumeX, Sun, Moon, Share2, Gamepad2, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { sound } from '../utils/sound';
 import { triggerConfetti } from '../utils/confetti';
@@ -71,6 +71,46 @@ const TurnTimerBadge = React.memo(function TurnTimerBadge({
   );
 });
 
+const TurnTimerProgress = React.memo(function TurnTimerProgress({
+  turnDeadline,
+  status,
+  maxSeconds = 15,
+}: {
+  turnDeadline?: number;
+  status: string;
+  maxSeconds?: number;
+}) {
+  const [pct, setPct] = useState<number>(100);
+
+  useEffect(() => {
+    if (!turnDeadline || status !== 'playing') {
+      setPct(100);
+      return;
+    }
+    const totalMs = Math.max(1000, maxSeconds * 1000);
+    const update = () => {
+      const remainingMs = Math.max(0, turnDeadline - Date.now());
+      setPct(Math.min(100, (remainingMs / totalMs) * 100));
+    };
+    update();
+    const timer = setInterval(update, 100);
+    return () => clearInterval(timer);
+  }, [turnDeadline, status, maxSeconds]);
+
+  const isLow = pct <= (maxSeconds <= 5 ? 40 : 33);
+
+  return (
+    <div className="w-full h-1.5 rounded-full bg-card-border/60 overflow-hidden">
+      <div
+        className={`h-full rounded-full transition-[width] duration-100 ease-linear ${
+          isLow ? 'bg-arcade-crimson' : 'bg-arcade-amber'
+        }`}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+});
+
 interface BingoCellProps {
   rIdx: number;
   cIdx: number;
@@ -119,9 +159,9 @@ const BingoCell = React.memo(function BingoCell({
       }}
       disabled={!canMark}
       className={`
-        aspect-square rounded-xl border-2 flex items-center justify-center font-black text-sm sm:text-xl transition-all relative overflow-hidden select-none
+        aspect-square rounded-xl border-2 flex items-center justify-center font-black text-sm sm:text-lg transition-all relative overflow-hidden select-none
         ${isMarked 
-          ? 'bg-panel border-card-border text-fg-base cursor-default shadow-inner' 
+          ? 'bg-red-500/10 border-red-500/40 text-fg-base cursor-default shadow-inner' 
           : !isMarked && isDrawn
           ? `${accent.bg} ${accent.border} text-fg-base ring-2 ${accent.ring} ring-offset-1 font-black animate-pulse cursor-pointer hover:scale-105 active:scale-95` 
           : !isMarked && isMyTurn
@@ -132,18 +172,18 @@ const BingoCell = React.memo(function BingoCell({
         ${isFocused ? `outline-none ring-3 ${accent.ring} ring-offset-2 z-10` : ''}
       `}
     >
-      <span className={`z-0 ${isMarked ? 'opacity-50 font-bold' : ''}`}>{num}</span>
+      <span className={`z-0 ${isMarked ? 'opacity-45 font-bold' : ''}`}>{num}</span>
 
       {isMarked && (
         <motion.div 
           initial={{ scale: 0 }}
           animate={{ scale: 1 }}
           transition={{ duration: 0.15 }}
-          className="absolute inset-0 flex items-center justify-center pointer-events-none p-1 sm:p-2 z-10"
+          className="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
         >
-          <div className="relative w-full h-full flex items-center justify-center">
-            <div className="w-full h-0.5 sm:h-1 bg-red-500 rotate-45 rounded-full absolute shadow-sm" />
-            <div className="w-full h-0.5 sm:h-1 bg-red-500 -rotate-45 rounded-full absolute shadow-sm" />
+          <div className="relative w-[70%] h-[70%] flex items-center justify-center">
+            <div className="w-full h-[2.5px] sm:h-[3px] bg-arcade-crimson/85 rotate-45 rounded-full absolute" />
+            <div className="w-full h-[2.5px] sm:h-[3px] bg-arcade-crimson/85 -rotate-45 rounded-full absolute" />
           </div>
         </motion.div>
       )}
@@ -161,7 +201,7 @@ export const GamePage: React.FC = () => {
   const { t } = useLanguage();
   const [isMuted, setIsMuted] = useState(() => sound.getMuted());
   const [chatText, setChatText] = useState('');
-  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'game' | 'players' | 'chat'>('game');
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [lastReadMessageCount, setLastReadMessageCount] = useState(0);
   const [focusedCell, setFocusedCell] = useState<{ r: number; c: number }>({ r: 2, c: 2 });
@@ -333,13 +373,20 @@ export const GamePage: React.FC = () => {
   }, [gameState?.status, gameState?.overallWinner?.id, myPlayer?.id, myPlayer?.completedLines, gameState?.players, gameState?.targetRounds]);
 
   useEffect(() => {
-    if (isChatOpen) {
+    if (mobileTab === 'chat') {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
       setLastReadMessageCount(messages.length);
     }
-  }, [messages, isChatOpen]);
+  }, [messages, mobileTab]);
 
-  const unreadCount = messages.length - lastReadMessageCount;
+  // Reset mobile tab back to game when a match ends so Winner screen is always visible
+  useEffect(() => {
+    if (gameState?.status === 'finished') {
+      setMobileTab('game');
+    }
+  }, [gameState?.status]);
+
+  const unreadCount = Math.max(0, messages.length - lastReadMessageCount);
 
   if (!gameState) return null;
 
@@ -437,8 +484,8 @@ export const GamePage: React.FC = () => {
           ))}
         </AnimatePresence>
       </div>
-      {/* 1. Sleek Compact Header */}
-      <header className="shrink-0 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] flex items-center justify-between z-30">
+      {/* 1. Sleek Compact Header (Safe-Area Aware) */}
+      <header className="shrink-0 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] py-2 pt-[max(0.5rem,env(safe-area-inset-top))] flex items-center justify-between z-30">
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-arcade-amber border-2 border-fg-base flex items-center justify-center font-black text-black text-xs sm:text-sm">
             B
@@ -511,278 +558,221 @@ export const GamePage: React.FC = () => {
         </div>
       </header>
 
-      {/* 2. Main Game Viewport (Fitted to screen) */}
-      <main className="flex-1 flex flex-col lg:flex-row p-2 sm:p-4 gap-3 lg:gap-6 overflow-hidden max-w-7xl mx-auto w-full">
-        
-        {/* Left Sidebar on Desktop (Players & Leaderboard) */}
-        <aside className="hidden lg:flex w-72 flex-col gap-4 shrink-0">
-          <div className="bg-panel border-2 border-fg-base rounded-2xl p-4 arcade-shadow flex-1 flex flex-col">
-            <div className="flex items-center justify-between pb-2 mb-3 border-b-2 border-card-border">
-              <h2 className="font-black uppercase tracking-wider text-xs italic flex items-center gap-1.5">
-                <Trophy size={14} className="text-arcade-amber" />
-                <span>Players & Scores</span>
-              </h2>
-              <span className="text-[10px] font-mono opacity-50">{gameState.players.length}/5</span>
-            </div>
-
-            <div className="space-y-2 flex-1 overflow-y-auto pr-1">
-              {gameState.players.map(p => {
-                const isCurrentTurn = gameState.currentTurn === p.id;
-                const isMe = p.id === myPlayer?.id;
-
-                return (
-                  <div 
-                    key={p.id}
-                    className={`p-3 rounded-xl border-2 transition-all ${
-                      isCurrentTurn 
-                        ? 'border-arcade-amber bg-arcade-amber/15 shadow-sm' 
-                        : 'border-card-border bg-panel'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div className={`w-7 h-7 rounded-lg border-2 border-fg-base flex items-center justify-center font-black text-xs ${
-                          p.isBot ? 'bg-panel text-fg-base' : 'bg-arcade-amber text-black'
-                        }`}>
-                          {p.avatar || (p.isBot ? '🤖' : p.name[0].toUpperCase())}
-                        </div>
-                        <div className="min-w-0">
-                          <span className={`text-xs font-bold uppercase truncate block ${isMe ? 'text-arcade-amber' : ''}`}>
-                            {p.name} {isMe && '(YOU)'}
-                          </span>
-                          <span className="text-[9px] font-mono opacity-50 block">
-                            {p.isBot ? 'BOT' : p.connected ? 'ONLINE' : 'OFFLINE'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-right">
-                        <span className="text-xs font-mono font-black text-arcade-amber">
-                          {p.score} {p.score === 1 ? 'Win' : 'Wins'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* B-I-N-G-O Lines Progress Indicator for Player */}
-                    <div className="flex items-center justify-between pt-1 border-t border-card-border/60">
-                      <span className="text-[9px] font-mono opacity-60">Lines:</span>
-                      <div className="flex gap-1">
-                        {['B', 'I', 'N', 'G', 'O'].map((letter, i) => {
-                          const isLit = p.completedLines > i;
-                          return (
-                            <span 
-                              key={letter}
-                              className={`w-4 h-4 rounded text-[9px] font-mono font-black flex items-center justify-center border ${
-                                isLit 
-                                  ? 'bg-arcade-crimson text-white border-red-700 animate-pulse' 
-                                  : 'bg-black/5 dark:bg-white/5 text-fg-base/40 border-card-border'
-                              }`}
-                            >
-                              {letter}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </aside>
-
-        {/* Center: Interactive Arena (Turn HUD, Last Ball, 5x5 Board) */}
-        <div className="flex-1 flex flex-col items-center justify-center gap-2 sm:gap-3 overflow-y-auto px-1 py-1 sm:py-2">
-          
+      {/* 2. Main Game Viewport (Desktop 60/40 Bento Grid / Mobile Tabbed Bento) */}
+      <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto p-2 sm:p-3 lg:p-4 grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-4 overflow-hidden">
+        {/* Left Bento Arena (~60% Desktop / Mobile 'game' Tab or Winner Screen) */}
+        <section
+          className={`lg:col-span-7 flex-col min-h-0 overflow-hidden ${
+            gameState.status === 'finished' || mobileTab === 'game' ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
           {/* Winner / Champion Screen Overlay */}
           {gameState.status === 'finished' && gameState.overallWinner ? (
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              className="w-full max-w-md bg-panel border-3 border-fg-base rounded-2xl p-6 sm:p-8 text-center arcade-shadow-lg my-auto"
-            >
-              <div className="w-16 h-16 sm:w-20 sm:h-20 bg-arcade-amber border-3 border-fg-base rounded-2xl mx-auto flex items-center justify-center mb-4 text-black arcade-shadow">
-                <Trophy size={36} />
-              </div>
-              <div className="inline-block px-3 py-1 rounded-full bg-arcade-amber/20 text-arcade-amber font-mono text-xs font-bold uppercase mb-2">
-                {t('matchComplete')}
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-black uppercase italic tracking-tight mb-1 flex items-center justify-center gap-2">
-                <span>{gameState.overallWinner.avatar || '👑'}</span>
-                <span>{gameState.overallWinner.name} {t('winsSuffix')}</span>
-              </h2>
-              <p className="text-xs font-mono opacity-70 mb-4">
-                Championship Winner with {gameState.overallWinner.score} Total Wins
-              </p>
-
-              {/* Career Stats, XP & Level Card */}
-              {(() => {
-                const levelInfo = getLevelInfo(playerStats.xp);
-                return (
-                  <div className="mb-5 p-3 rounded-xl bg-panel-subtle border border-card-border font-mono text-center space-y-2">
-                    <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-card-border/60">
-                      <span className="font-black uppercase text-fg-base">
-                        {levelInfo.badge} Lv.{levelInfo.level} {levelInfo.tier}
-                      </span>
-                      {lastXpEarned > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-500 font-black">
-                          +{lastXpEarned} XP
-                        </span>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <div className="text-[9px] opacity-60 uppercase font-bold">Wins</div>
-                        <div className="font-black text-sm text-arcade-amber">{playerStats.matchesWon}/{playerStats.matchesPlayed}</div>
-                      </div>
-                      <div>
-                        <div className="text-[9px] opacity-60 uppercase font-bold">Daily</div>
-                        <div className="font-black text-sm text-sky-500">{playerStats.dailyStreak}d 📅</div>
-                      </div>
-                      <div>
-                        <div className="text-[9px] opacity-60 uppercase font-bold">Lines</div>
-                        <div className="font-black text-sm text-fg-base">{playerStats.linesCompleted} 🎯</div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="flex flex-col gap-2.5">
-                {gameState.overallWinner.id === myPlayer?.id && (
-                  <button
-                    type="button"
-                    disabled={isSharingCard}
-                    onClick={async () => {
-                      sound.playPop();
-                      setIsSharingCard(true);
-                      const variantLabel =
-                        gameState.gameVariant === 'blitz'
-                          ? 'Speed Blitz 5s'
-                          : gameState.gameVariant === 'blackout'
-                          ? 'Blackout 25'
-                          : 'Classic 5x5';
-                      const res = await shareOrDownloadVictoryCard({
-                        playerName: myPlayer.name,
-                        avatar: myPlayer.avatar || '👑',
-                        levelInfo: getLevelInfo(playerStats.xp),
-                        wins: playerStats.matchesWon,
-                        dailyStreak: playerStats.dailyStreak,
-                        variantLabel,
-                      });
-                      setIsSharingCard(false);
-                      if (res === 'downloaded') {
-                        toast.success('Victory Card saved as PNG!', { id: 'victory-card' });
-                      } else if (res === 'failed') {
-                        toast.error('Could not generate Victory Card.');
-                      }
-                    }}
-                    className="w-full py-3 bg-emerald-600 text-white font-black uppercase tracking-wider rounded-xl border-2 border-fg-base arcade-shadow hover:bg-emerald-500 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Share2 size={17} />
-                    <span>{isSharingCard ? 'Creating Card...' : 'Share Victory Card 📸'}</span>
-                  </button>
-                )}
-
-                {myPlayer?.isHost ? (
-                  <button 
-                    onClick={() => {
-                      sound.playPop();
-                      resetRoom();
-                    }}
-                    className="w-full py-3.5 bg-arcade-amber text-black font-black uppercase tracking-wider rounded-xl arcade-shadow hover:scale-[1.01] active:translate-y-0.5 transition-all flex items-center justify-center gap-2"
-                  >
-                    <Sparkles size={18} />
-                    <span>{t('playAgainBtn')}</span>
-                  </button>
-                ) : (
-                  <div className="py-2.5 px-3 rounded-xl bg-black/5 dark:bg-white/5 border border-card-border font-mono text-xs opacity-75">
-                    {t('waitingHostReset')}
-                  </div>
-                )}
-                <button 
-                  onClick={leaveRoom}
-                  className="w-full py-3 bg-panel border-2 border-fg-base text-fg-base font-bold uppercase tracking-wider rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-all"
-                >
-                  {t('leaveRoomEndBtn')}
-                </button>
-              </div>
-            </motion.div>
-          ) : (
-            <>
-              {/* Compact Unified Game HUD (Mobile & Desktop) */}
-              <div className="w-full max-w-[360px] sm:max-w-[420px] bg-panel border-2 border-fg-base rounded-2xl p-2.5 sm:p-3 arcade-shadow flex items-center justify-between gap-2.5 shrink-0">
-                {/* 3D Glossy Arcade Bingo Ball with Spring Bounce */}
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <motion.div 
-                    key={lastDrawnNumber ?? 'none'}
-                    initial={{ scale: 0.5, rotate: -30, opacity: 0 }}
-                    animate={{ scale: 1, rotate: 0, opacity: 1 }}
-                    transition={{ type: 'spring', damping: 12, stiffness: 220 }}
-                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-br from-amber-300 via-arcade-amber to-amber-600 border-2 border-fg-base flex flex-col items-center justify-center text-black font-black arcade-shadow-sm shrink-0"
-                  >
-                    <span className="text-[7px] sm:text-[8px] font-mono uppercase tracking-widest opacity-80 font-black">BALL</span>
-                    <span className="text-xl sm:text-2xl font-mono leading-none tracking-tight">
-                      {lastDrawnNumber !== null ? lastDrawnNumber : '--'}
-                    </span>
-                  </motion.div>
-
-                  <div className="min-w-0">
-                    <div className="text-[9px] font-mono uppercase opacity-60 font-bold">{t('currentTurnLabel')}</div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm select-none">{currentPlayer?.avatar || (currentPlayer?.isBot ? '🤖' : '👤')}</span>
-                      <span className="font-black uppercase text-xs sm:text-sm truncate max-w-[100px] sm:max-w-[130px]">
-                        {currentPlayer?.name}
-                      </span>
-                      {isMyTurn && (
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-arcade-amber text-black uppercase animate-pulse">
-                          {t('youBadge')}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+            <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center p-1">
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                className="w-full max-w-md bg-panel border-3 border-fg-base rounded-2xl p-6 sm:p-8 text-center arcade-shadow-lg"
+              >
+                <div className="w-16 h-16 sm:w-20 sm:h-20 bg-arcade-amber border-3 border-fg-base rounded-2xl mx-auto flex items-center justify-center mb-4 text-black arcade-shadow">
+                  <Trophy size={36} />
                 </div>
+                <div className="inline-block px-3 py-1 rounded-full bg-arcade-amber/20 text-arcade-amber font-mono text-xs font-bold uppercase mb-2">
+                  {t('matchComplete')}
+                </div>
+                <h2 className="text-2xl sm:text-4xl font-black uppercase italic tracking-tight mb-1 flex items-center justify-center gap-2">
+                  <span>{gameState.overallWinner.avatar || '👑'}</span>
+                  <span>{gameState.overallWinner.name} {t('winsSuffix')}</span>
+                </h2>
+                <p className="text-xs font-mono opacity-70 mb-4">
+                  Championship Winner with {gameState.overallWinner.score} Total Wins
+                </p>
 
-                {/* Turn Action Badge & Server-Authoritative Turn Timer */}
-                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                  <TurnTimerBadge 
-                    turnDeadline={gameState.turnDeadline} 
-                    status={gameState.status} 
-                    isMyTurn={isMyTurn} 
-                    playerName={currentPlayer?.name}
-                    maxSeconds={gameState.turnTimeLimitSeconds || 15}
-                  />
+                {/* Career Stats, XP & Level Card */}
+                {(() => {
+                  const levelInfo = getLevelInfo(playerStats.xp);
+                  return (
+                    <div className="mb-5 p-3 rounded-xl bg-panel-subtle border border-card-border font-mono text-center space-y-2">
+                      <div className="flex items-center justify-between text-[11px] pb-1.5 border-b border-card-border/60">
+                        <span className="font-black uppercase text-fg-base">
+                          {levelInfo.badge} Lv.{levelInfo.level} {levelInfo.tier}
+                        </span>
+                        {lastXpEarned > 0 && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-500 font-black">
+                            +{lastXpEarned} XP
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <div className="text-[9px] opacity-60 uppercase font-bold">Wins</div>
+                          <div className="font-black text-sm text-arcade-amber">{playerStats.matchesWon}/{playerStats.matchesPlayed}</div>
+                        </div>
+                        <div>
+                          <div className="text-[9px] opacity-60 uppercase font-bold">Daily</div>
+                          <div className="font-black text-sm text-sky-500">{playerStats.dailyStreak}d 📅</div>
+                        </div>
+                        <div>
+                          <div className="text-[9px] opacity-60 uppercase font-bold">Lines</div>
+                          <div className="font-black text-sm text-fg-base">{playerStats.linesCompleted} 🎯</div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
-                  {isMyTurn ? (
-                    <motion.div 
-                      animate={{ scale: [1, 1.05, 1] }} 
-                      transition={{ repeat: Infinity, duration: 1.2 }}
-                      className="px-2 py-1.5 rounded-xl bg-arcade-amber text-black font-black uppercase text-[10px] tracking-wider flex items-center gap-1 shadow-sm whitespace-nowrap"
+                <div className="flex flex-col gap-2.5">
+                  {gameState.overallWinner.id === myPlayer?.id && (
+                    <button
+                      type="button"
+                      disabled={isSharingCard}
+                      onClick={async () => {
+                        sound.playPop();
+                        setIsSharingCard(true);
+                        const variantLabel =
+                          gameState.gameVariant === 'blitz'
+                            ? 'Speed Blitz 5s'
+                            : gameState.gameVariant === 'blackout'
+                            ? 'Blackout 25'
+                            : 'Classic 5x5';
+                        const res = await shareOrDownloadVictoryCard({
+                          playerName: myPlayer.name,
+                          avatar: myPlayer.avatar || '👑',
+                          levelInfo: getLevelInfo(playerStats.xp),
+                          wins: playerStats.matchesWon,
+                          dailyStreak: playerStats.dailyStreak,
+                          variantLabel,
+                        });
+                        setIsSharingCard(false);
+                        if (res === 'downloaded') {
+                          toast.success('Victory Card saved as PNG!', { id: 'victory-card' });
+                        } else if (res === 'failed') {
+                          toast.error('Could not generate Victory Card.');
+                        }
+                      }}
+                      className="w-full py-3 bg-emerald-600 text-white font-black uppercase tracking-wider rounded-xl border-2 border-fg-base arcade-shadow hover:bg-emerald-500 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                     >
-                      <Sparkles size={12} />
-                      <span>Pick a Number!</span>
-                    </motion.div>
+                      <Share2 size={17} />
+                      <span>{isSharingCard ? 'Creating Card...' : 'Share Victory Card 📸'}</span>
+                    </button>
+                  )}
+
+                  {myPlayer?.isHost ? (
+                    <button
+                      onClick={() => {
+                        sound.playPop();
+                        resetRoom();
+                      }}
+                      className="w-full py-3.5 bg-arcade-amber text-black font-black uppercase tracking-wider rounded-xl arcade-shadow hover:scale-[1.01] active:translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Sparkles size={18} />
+                      <span>{t('playAgainBtn')}</span>
+                    </button>
                   ) : (
-                    <div className="hidden sm:block px-2 py-1 rounded-lg bg-panel border border-card-border text-[10px] font-mono opacity-60 whitespace-nowrap">
-                      Waiting...
+                    <div className="py-2.5 px-3 rounded-xl bg-black/5 dark:bg-white/5 border border-card-border font-mono text-xs opacity-75">
+                      {t('waitingHostReset')}
                     </div>
                   )}
+                  <button
+                    onClick={leaveRoom}
+                    className="w-full py-3 bg-panel border-2 border-fg-base text-fg-base font-bold uppercase tracking-wider rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-all cursor-pointer"
+                  >
+                    {t('leaveRoomEndBtn')}
+                  </button>
                 </div>
+              </motion.div>
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0 bg-panel border-2 border-fg-base rounded-2xl p-2.5 sm:p-3.5 lg:p-4 arcade-shadow-lg flex flex-col justify-between gap-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {/* Top Arena HUD + Dynamic Progress Bar */}
+              <div className="shrink-0 pb-2 border-b-2 border-card-border/70 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <motion.div
+                      key={lastDrawnNumber ?? 'none'}
+                      initial={{ scale: 0.5, rotate: -30, opacity: 0 }}
+                      animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                      transition={{ type: 'spring', damping: 12, stiffness: 220 }}
+                      className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-amber-300 via-arcade-amber to-amber-600 border-2 border-fg-base flex flex-col items-center justify-center text-black font-black arcade-shadow-sm shrink-0"
+                    >
+                      <span className="text-[7px] font-mono uppercase tracking-widest opacity-80 font-black">BALL</span>
+                      <span className="text-base sm:text-xl font-mono leading-none tracking-tight">
+                        {lastDrawnNumber !== null ? lastDrawnNumber : '--'}
+                      </span>
+                    </motion.div>
+
+                    <div className="min-w-0">
+                      <div className="text-[9px] font-mono uppercase opacity-60 font-bold leading-none mb-0.5">
+                        {t('currentTurnLabel')}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm select-none shrink-0">
+                          {currentPlayer?.avatar || (currentPlayer?.isBot ? '🤖' : '👤')}
+                        </span>
+                        <span className="font-black uppercase text-xs sm:text-sm truncate max-w-[110px] sm:max-w-[160px]">
+                          {currentPlayer?.name}
+                        </span>
+                        {isMyTurn && (
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-arcade-amber text-black uppercase animate-pulse shrink-0">
+                            {t('youBadge')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <TurnTimerBadge
+                      turnDeadline={gameState.turnDeadline}
+                      status={gameState.status}
+                      isMyTurn={isMyTurn}
+                      playerName={currentPlayer?.name}
+                      maxSeconds={gameState.turnTimeLimitSeconds || 15}
+                    />
+                    {isMyTurn ? (
+                      <motion.div
+                        animate={{ scale: [1, 1.04, 1] }}
+                        transition={{ repeat: Infinity, duration: 1.2 }}
+                        className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-arcade-amber text-black font-black uppercase text-[10px] tracking-wider flex items-center gap-1 shadow-sm whitespace-nowrap"
+                      >
+                        <Sparkles size={12} />
+                        <span>Pick!</span>
+                      </motion.div>
+                    ) : (
+                      <div className="hidden sm:block px-2.5 py-1.5 rounded-xl bg-panel-subtle border border-card-border text-[10px] font-mono opacity-65 whitespace-nowrap">
+                        Waiting...
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Live Turn Progress Bar or Round Intermission Banner */}
+                {gameState.winner && gameState.status === 'playing' ? (
+                  <div className="px-3 py-1.5 rounded-xl bg-arcade-amber/20 border border-arcade-amber text-arcade-amber font-mono text-[11px] font-black text-center animate-pulse">
+                    🏆 {gameState.winner.name} won Round {gameState.currentRound}/{gameState.targetRounds}! Next round starting in 5s...
+                  </div>
+                ) : (
+                  <TurnTimerProgress
+                    turnDeadline={gameState.turnDeadline}
+                    status={gameState.status}
+                    maxSeconds={gameState.turnTimeLimitSeconds || 15}
+                  />
+                )}
               </div>
 
-              {/* Mobile Player Progress Badges (< lg screens) */}
-              <div className="lg:hidden w-full max-w-[360px] sm:max-w-[420px] flex items-center gap-2 overflow-x-auto pb-0.5 shrink-0">
+              {/* Mobile Player Progress Ribbon (Visible on standard+ portrait phones, hidden on ultra-short/landscape screens to protect board room) */}
+              <div className="hidden [@media(min-height:660px)]:flex lg:hidden items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shrink-0">
                 {gameState.players.map(p => {
                   const isCurrentTurn = gameState.currentTurn === p.id;
                   const isMe = p.id === myPlayer?.id;
 
                   return (
-                    <div 
+                    <div
                       key={p.id}
                       className={`flex items-center gap-1.5 px-2 py-1 rounded-xl border-2 shrink-0 transition-all ${
-                        isCurrentTurn 
-                          ? 'border-arcade-amber bg-arcade-amber/20 font-bold shadow-sm' 
-                          : 'border-card-border bg-panel opacity-85'
+                        isCurrentTurn
+                          ? 'border-arcade-amber bg-arcade-amber/20 font-bold shadow-sm'
+                          : 'border-card-border bg-panel-subtle opacity-85'
                       }`}
                     >
                       <span className={`w-5 h-5 rounded-md text-[10px] font-mono font-bold flex items-center justify-center border ${
@@ -790,10 +780,9 @@ export const GamePage: React.FC = () => {
                       }`}>
                         {p.isHost ? '👑' : p.isBot ? '🤖' : p.name[0].toUpperCase()}
                       </span>
-                      <span className={`text-[11px] font-bold uppercase truncate max-w-[65px] ${isMe ? 'text-arcade-amber' : ''}`}>
+                      <span className={`text-[11px] font-bold uppercase truncate max-w-[70px] ${isMe ? 'text-arcade-amber' : ''}`}>
                         {isMe ? 'YOU' : p.name}
                       </span>
-                      {/* Lines indicator */}
                       <span className="text-[10px] font-mono font-black text-arcade-crimson">
                         ⭐{p.completedLines}/5
                       </span>
@@ -802,41 +791,20 @@ export const GamePage: React.FC = () => {
                 })}
               </div>
 
-              {/* 3. The 5x5 BINGO Board (Centered arcade layout, zero stark white flashes!) */}
-              <div className="w-full flex justify-center items-center">
-                <div className="w-full max-w-[360px] sm:max-w-[420px] bg-panel border-3 border-fg-base rounded-2xl p-3 sm:p-4 arcade-shadow-lg">
-                  {/* Progress Header above B-I-N-G-O letters */}
-                  <div className="flex items-center justify-between px-0.5 mb-2">
-                    <span className="text-[10px] sm:text-xs font-mono font-bold uppercase tracking-wider text-arcade-amber flex items-center gap-1">
-                      <Sparkles size={12} />
-                      {gameState.gameVariant === 'blitz'
-                        ? '⚡ SPEED BLITZ (5s)'
-                        : gameState.gameVariant === 'blackout'
-                        ? '⬛ BLACKOUT (FULL HOUSE)'
-                        : 'BINGO PROGRESS:'}
-                    </span>
-                    {gameState.gameVariant === 'blackout' ? (
-                      <span className="text-[10px] sm:text-xs font-mono font-black px-2 py-0.5 rounded-md bg-panel border border-card-border text-fg-base">
-                        {myPlayer ? countMarkedCells(myPlayer.marked) : 0} / 25
-                      </span>
-                    ) : (
-                      <span className="text-[10px] sm:text-xs font-mono font-black px-2 py-0.5 rounded-md bg-panel border border-card-border text-fg-base">
-                        {(myPlayer?.completedLines || 0)} / 5 {t('linesProgress')} {(myPlayer?.completedLines || 0) >= 5 ? t('bingoDone') : ''}
-                      </span>
-                    )}
-                  </div>
-
+              {/* Dynamic Centered 5x5 BINGO Board */}
+              <div className="flex-1 min-h-0 flex items-center justify-center py-0.5 shrink-0 lg:shrink">
+                <div className="w-full max-w-[min(340px,43dvh)] sm:max-w-[min(380px,46dvh)] lg:max-w-[min(430px,52dvh)] mx-auto">
                   {/* B-I-N-G-O Header Marquee */}
-                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2 mb-2 sm:mb-2.5">
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2 mb-1.5 sm:mb-2">
                     {['B', 'I', 'N', 'G', 'O'].map((letter, idx) => {
                       const isCompleted = (myPlayer?.completedLines || 0) > idx;
                       return (
-                        <div 
+                        <div
                           key={letter}
-                          className={`aspect-[1.3/1] rounded-xl border-2 flex items-center justify-center text-lg sm:text-2xl font-black italic tracking-wider transition-all duration-300 ${
-                            isCompleted 
-                              ? 'bg-gradient-to-br from-amber-400 via-arcade-amber to-arcade-crimson text-black border-amber-300 shadow-md scale-105 glow-amber animate-pulse' 
-                              : 'bg-panel-subtle text-fg-base/40 border-card-border'
+                          className={`aspect-[1.75/1] rounded-xl border-2 flex items-center justify-center text-base sm:text-xl font-black italic tracking-wider transition-all duration-300 ${
+                            isCompleted
+                              ? 'bg-gradient-to-br from-amber-400 via-arcade-amber to-arcade-crimson text-black border-amber-300 shadow-md scale-105 glow-amber animate-pulse'
+                              : 'bg-panel-subtle text-fg-base/45 border-card-border'
                           }`}
                         >
                           {letter}
@@ -846,12 +814,12 @@ export const GamePage: React.FC = () => {
                   </div>
 
                   {/* 5x5 Cells Grid */}
-                  <div 
-                    role="grid" 
-                    aria-label="Bingo Game Board" 
+                  <div
+                    role="grid"
+                    aria-label="Bingo Game Board"
                     className="grid grid-cols-5 gap-1.5 sm:gap-2"
                   >
-                    {myPlayer?.board.map((row, rIdx) => 
+                    {myPlayer?.board.map((row, rIdx) =>
                       row.map((num, cIdx) => (
                         <BingoCell
                           key={`${rIdx}-${cIdx}`}
@@ -873,41 +841,180 @@ export const GamePage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Recent Drawn Numbers Ticker */}
-              <div className="w-full max-w-[360px] sm:max-w-[420px] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-panel border-2 border-fg-base text-xs font-mono overflow-x-auto shrink-0 arcade-shadow-sm">
-                <span className="opacity-60 font-bold shrink-0">{t('recentLabel')}</span>
-                {recentDrawnNumbers.length > 0 ? (
-                  recentDrawnNumbers.map((num, i) => (
-                    <span 
-                      key={i}
-                      className={`px-2 py-0.5 rounded-lg font-black shrink-0 ${
-                        i === 0 ? 'bg-arcade-amber text-black' : 'bg-black/5 dark:bg-white/10 text-fg-base'
-                      }`}
-                    >
-                      {num}
-                    </span>
-                  ))
-                ) : (
-                  <span className="opacity-40 italic text-[11px]">{t('noCallsYet')}</span>
-                )}
-              </div>
-            </>
-          )}
-        </div>
+              {/* Bottom Bento Footer: Recent Calls + Mode/Lines Progress */}
+              <div className="shrink-0 pt-2 border-t-2 border-card-border/70 flex items-center justify-between gap-2 text-[11px] font-mono">
+                <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden min-w-0">
+                  <span className="opacity-60 font-bold shrink-0">{t('recentLabel')}</span>
+                  {recentDrawnNumbers.length > 0 ? (
+                    recentDrawnNumbers.map((num, i) => (
+                      <span
+                        key={i}
+                        className={`px-2 py-0.5 rounded-md font-black shrink-0 ${
+                          i === 0 ? 'bg-arcade-amber text-black' : 'bg-panel-subtle border border-card-border text-fg-base'
+                        }`}
+                      >
+                        {num}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="opacity-45 italic">{t('noCallsYet')}</span>
+                  )}
+                </div>
 
-        {/* Right Sidebar on Desktop (Chat & Full History) */}
-        <aside className="hidden lg:flex w-80 flex-col gap-4 shrink-0">
-          <div className="bg-panel border-2 border-fg-base rounded-2xl arcade-shadow flex-1 flex flex-col overflow-hidden">
-            <div className="p-3 border-b-2 border-card-border flex items-center justify-between bg-fg-base text-bg-base">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {gameState.gameVariant === 'blitz' && (
+                    <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-arcade-amber/15 text-arcade-amber font-black text-[10px]">
+                      ⚡ 5s
+                    </span>
+                  )}
+                  {gameState.gameVariant === 'blackout' ? (
+                    <span className="px-2 py-0.5 rounded-md bg-panel-subtle border border-card-border font-black text-fg-base">
+                      {myPlayer ? countMarkedCells(myPlayer.marked) : 0} / 25
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-md bg-panel-subtle border border-card-border font-black text-fg-base">
+                      {(myPlayer?.completedLines || 0)} / 5 {t('linesProgress')} {(myPlayer?.completedLines || 0) >= 5 ? t('bingoDone') : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Right Bento Sidebar on Desktop (~40%) / Mobile 'players' & 'chat' Tabs */}
+        <aside
+          className={`lg:col-span-5 flex-col gap-2.5 lg:gap-4 min-h-0 overflow-hidden ${
+            gameState.status !== 'finished' && (mobileTab === 'players' || mobileTab === 'chat')
+              ? 'flex'
+              : 'hidden lg:flex'
+          }`}
+        >
+          {/* Mobile Turn Reminder Pill inside Players/Chat tabs so user never misses a turn */}
+          <div className="lg:hidden shrink-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border-2 border-fg-base bg-panel arcade-shadow-sm">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-mono uppercase opacity-60 shrink-0">Turn:</span>
+              <span className={`text-xs font-black uppercase truncate ${isMyTurn ? 'text-arcade-amber' : ''}`}>
+                {isMyTurn ? 'YOUR TURN!' : currentPlayer?.name}
+              </span>
+              <TurnTimerBadge
+                turnDeadline={gameState.turnDeadline}
+                status={gameState.status}
+                isMyTurn={isMyTurn}
+                playerName={currentPlayer?.name}
+                maxSeconds={gameState.turnTimeLimitSeconds || 15}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                sound.playPop();
+                setMobileTab('game');
+              }}
+              className={`px-2.5 py-1 rounded-lg font-black uppercase text-[10px] tracking-wider shrink-0 cursor-pointer ${
+                isMyTurn
+                  ? 'bg-arcade-amber text-black animate-pulse'
+                  : 'bg-panel-subtle border border-card-border text-fg-base'
+              }`}
+            >
+              {isMyTurn ? 'Pick Now →' : 'Board →'}
+            </button>
+          </div>
+
+          {/* Top Right Bento Card: Compact Players */}
+          <div
+            className={`bg-panel border-2 border-fg-base rounded-2xl p-3.5 arcade-shadow flex-col min-h-0 ${
+              mobileTab === 'players' ? 'flex flex-1' : 'hidden lg:flex shrink-0 lg:max-h-[42%]'
+            }`}
+          >
+            <div className="flex items-center justify-between pb-2 mb-2.5 border-b-2 border-card-border shrink-0">
+              <h2 className="font-black uppercase tracking-wider text-xs italic flex items-center gap-1.5">
+                <Trophy size={14} className="text-arcade-amber" />
+                <span>Players ({gameState.players.length}/5)</span>
+              </h2>
+              <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-panel-subtle border border-card-border font-bold">
+                {gameState.gameVariant === 'blitz'
+                  ? '⚡ Blitz 5s'
+                  : gameState.gameVariant === 'blackout'
+                  ? '⬛ Blackout'
+                  : 'Classic'}
+              </span>
+            </div>
+
+            <div className="space-y-2 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pr-0.5 min-h-0">
+              {gameState.players.map(p => {
+                const isCurrentTurn = gameState.currentTurn === p.id;
+                const isMe = p.id === myPlayer?.id;
+
+                return (
+                  <div
+                    key={p.id}
+                    className={`px-3 py-2 rounded-xl border-2 transition-all flex items-center justify-between gap-2 ${
+                      isCurrentTurn
+                        ? 'border-arcade-amber bg-arcade-amber/15 shadow-sm'
+                        : 'border-card-border bg-panel-subtle/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-7 h-7 rounded-lg border-2 border-fg-base flex items-center justify-center font-black text-xs shrink-0 ${
+                        p.isBot ? 'bg-panel text-fg-base' : 'bg-arcade-amber text-black'
+                      }`}>
+                        {p.avatar || (p.isBot ? '🤖' : p.name[0].toUpperCase())}
+                      </div>
+                      <div className="min-w-0">
+                        <span className={`text-xs font-bold uppercase truncate block leading-tight ${isMe ? 'text-arcade-amber' : ''}`}>
+                          {p.name} {isMe && '(YOU)'}
+                        </span>
+                        <span className="text-[9px] font-mono opacity-55 block">
+                          {p.isBot ? 'BOT' : p.connected ? 'ONLINE' : 'OFFLINE'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="flex gap-0.5">
+                        {['B', 'I', 'N', 'G', 'O'].map((letter, i) => {
+                          const isLit = p.completedLines > i;
+                          return (
+                            <span
+                              key={letter}
+                              className={`w-4 h-4 rounded text-[9px] font-mono font-black flex items-center justify-center border ${
+                                isLit
+                                  ? 'bg-arcade-crimson text-white border-red-700 animate-pulse'
+                                  : 'bg-black/5 dark:bg-white/5 text-fg-base/40 border-card-border'
+                              }`}
+                            >
+                              {letter}
+                            </span>
+                          );
+                        })}
+                      </div>
+                      <span className="text-xs font-mono font-black text-arcade-amber whitespace-nowrap">
+                        {p.score}W
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Bottom Right Bento Card: Match Chat */}
+          <div
+            className={`bg-panel border-2 border-fg-base rounded-2xl arcade-shadow flex-1 min-h-0 flex-col overflow-hidden ${
+              mobileTab === 'chat' ? 'flex' : 'hidden lg:flex'
+            }`}
+          >
+            <div className="px-3.5 py-2.5 border-b-2 border-card-border flex items-center justify-between bg-fg-base text-bg-base shrink-0">
               <div className="flex items-center gap-2">
-                <MessageSquare size={16} className="text-arcade-amber" />
+                <MessageSquare size={15} className="text-arcade-amber" />
                 <h3 className="font-black uppercase text-xs tracking-wider italic">Match Chat</h3>
               </div>
-              <span className="text-[10px] font-mono opacity-70">{messages.length} msgs</span>
+              <span className="text-[10px] font-mono opacity-75">{messages.length} msgs</span>
             </div>
 
             {/* Chat Messages Log */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-2 font-mono text-xs bg-bg-base/50">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2 font-mono text-xs bg-bg-base/50">
               {messages.length === 0 ? (
                 <div className="h-full flex items-center justify-center opacity-40 italic text-center p-4">
                   Send a message to your opponents!
@@ -926,8 +1033,8 @@ export const GamePage: React.FC = () => {
             </div>
 
             {/* Quick Reactions Bar */}
-            <div className="px-2.5 py-1.5 border-t border-card-border/60 flex items-center gap-1.5 overflow-x-auto bg-panel-subtle select-none">
-              {['🔥', '😂', '😱', 'GG! 🏆', 'Bingo soon! 🎯', 'Hurry up! ⏳'].map((reaction) => (
+            <div className="px-2.5 py-1.5 border-t border-card-border/60 flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap bg-panel-subtle select-none shrink-0">
+              {['🔥', '😂', '😱', 'GG! 🏆', 'Bingo soon! 🎯'].map((reaction) => (
                 <button
                   key={reaction}
                   type="button"
@@ -943,8 +1050,8 @@ export const GamePage: React.FC = () => {
             </div>
 
             {/* Chat Input */}
-            <form onSubmit={handleSend} className="p-2.5 border-t-2 border-card-border flex gap-2 bg-panel">
-              <input 
+            <form onSubmit={handleSend} className="p-2.5 border-t-2 border-card-border flex gap-2 bg-panel shrink-0">
+              <input
                 type="text"
                 value={chatText}
                 onChange={(e) => setChatText(e.target.value)}
@@ -952,9 +1059,9 @@ export const GamePage: React.FC = () => {
                 maxLength={100}
                 className="flex-1 px-3 py-2 rounded-lg border-2 border-card-border font-mono text-xs focus:outline-none focus:border-arcade-amber bg-panel text-fg-base"
               />
-              <button 
-                type="submit" 
-                className="px-3 py-2 bg-fg-base text-bg-base rounded-lg hover:opacity-90 active:scale-95 transition-all"
+              <button
+                type="submit"
+                className="px-3 py-2 bg-fg-base text-bg-base rounded-lg hover:opacity-90 active:scale-95 transition-all cursor-pointer"
               >
                 <Send size={14} />
               </button>
@@ -963,107 +1070,69 @@ export const GamePage: React.FC = () => {
         </aside>
       </main>
 
-      {/* Floating Chat Button for Mobile (< lg screens) */}
-      <button 
-        onClick={() => { sound.playPop(); setIsChatOpen(!isChatOpen); }}
-        className="lg:hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 w-12 h-12 bg-fg-base text-bg-base rounded-2xl flex items-center justify-center arcade-shadow z-40 active:scale-90 transition-transform"
-        title="Open Chat"
-        aria-label="Open Chat"
-      >
-        <MessageSquare size={20} className="text-arcade-amber" />
-        {unreadCount > 0 && !isChatOpen && (
-          <span className="absolute -top-1 -right-1 w-5 h-5 bg-arcade-crimson rounded-full flex items-center justify-center text-[10px] font-bold border-2 border-fg-base text-white animate-bounce">
-            {unreadCount}
-          </span>
-        )}
-      </button>
-
-      {/* Mobile Chat Slide-over Drawer */}
-      <AnimatePresence>
-        {isChatOpen && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setIsChatOpen(false)}
-            className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-end sm:p-4"
+      {/* Mobile Tabbed Bento Navigation Bar (< lg screens, Active Match Only, Zero Overlapping FAB) */}
+      {gameState.status !== 'finished' && (
+        <nav
+          aria-label="Game Sections"
+          className="lg:hidden shrink-0 bg-panel/95 backdrop-blur-md border-t-2 border-fg-base px-2 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] grid grid-cols-3 gap-1.5 z-30"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              sound.playPop();
+              setMobileTab('game');
+            }}
+            className={`py-2 px-2 rounded-xl font-black uppercase text-[11px] font-mono flex items-center justify-center gap-1.5 transition-all relative cursor-pointer ${
+              mobileTab === 'game'
+                ? 'bg-arcade-amber text-black border-2 border-fg-base arcade-shadow-sm'
+                : 'text-fg-base/70 hover:text-fg-base hover:bg-black/5 dark:hover:bg-white/5 border-2 border-transparent'
+            }`}
           >
-            <motion.div 
-              initial={{ y: 50, opacity: 0, scale: 0.95 }}
-              animate={{ y: 0, opacity: 1, scale: 1 }}
-              exit={{ y: 50, opacity: 0, scale: 1 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 280 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-sm h-[70vh] max-h-[500px] bg-panel border-t-2 sm:border-2 border-fg-base rounded-t-3xl sm:rounded-2xl arcade-shadow-lg flex flex-col overflow-hidden"
-            >
-              <div className="p-3.5 border-b-2 border-card-border flex items-center justify-between bg-fg-base text-bg-base">
-                <div className="flex items-center gap-2">
-                  <MessageSquare size={16} className="text-arcade-amber" />
-                  <h3 className="font-black uppercase text-xs italic tracking-wider">Live Chat</h3>
-                </div>
-                <button 
-                  onClick={() => setIsChatOpen(false)}
-                  className="p-1 rounded hover:bg-white/10 text-xs font-mono uppercase"
-                >
-                  <X size={16} />
-                </button>
-              </div>
+            <Gamepad2 size={15} />
+            <span>Game</span>
+            {isMyTurn && mobileTab !== 'game' && (
+              <span className="w-2 h-2 rounded-full bg-arcade-crimson animate-ping" />
+            )}
+          </button>
 
-              <div className="flex-1 overflow-y-auto p-3 space-y-2 font-mono text-xs bg-bg-base/50">
-                {messages.length === 0 ? (
-                  <div className="h-full flex items-center justify-center opacity-40 italic text-center p-4">
-                    No chat messages yet.
-                  </div>
-                ) : (
-                  messages.map((m) => (
-                    <div key={m.id} className="p-2.5 rounded-xl bg-panel border border-card-border">
-                      <span className="font-black text-[10px] text-arcade-amber uppercase block leading-tight">
-                        {m.sender}
-                      </span>
-                      <span className="text-fg-base break-words text-xs">{m.text}</span>
-                    </div>
-                  ))
-                )}
-                <div ref={chatEndRef} />
-              </div>
+          <button
+            type="button"
+            onClick={() => {
+              sound.playPop();
+              setMobileTab('players');
+            }}
+            className={`py-2 px-2 rounded-xl font-black uppercase text-[11px] font-mono flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              mobileTab === 'players'
+                ? 'bg-arcade-amber text-black border-2 border-fg-base arcade-shadow-sm'
+                : 'text-fg-base/70 hover:text-fg-base hover:bg-black/5 dark:hover:bg-white/5 border-2 border-transparent'
+            }`}
+          >
+            <Users size={15} />
+            <span>Players ({gameState.players.length})</span>
+          </button>
 
-              {/* Quick Reactions Bar for Mobile */}
-              <div className="px-3 py-2 border-t border-card-border/60 flex items-center gap-2 overflow-x-auto bg-panel-subtle select-none">
-                {['🔥', '😂', '😱', 'GG! 🏆', 'Bingo soon! 🎯', 'Hurry up! ⏳'].map((reaction) => (
-                  <button
-                    key={reaction}
-                    type="button"
-                    onClick={() => {
-                      triggerFloatingReaction(reaction);
-                      sendMessage(reaction);
-                    }}
-                    className="px-2.5 py-1 rounded-lg border border-card-border bg-panel text-xs font-mono hover:border-arcade-amber active:scale-95 transition-all shrink-0 cursor-pointer"
-                  >
-                    {reaction}
-                  </button>
-                ))}
-              </div>
-
-              <form onSubmit={handleSend} className="p-3 border-t-2 border-card-border flex gap-2 bg-panel">
-                <input 
-                  type="text"
-                  value={chatText}
-                  onChange={(e) => setChatText(e.target.value)}
-                  placeholder="Type a message..."
-                  maxLength={100}
-                  className="flex-1 px-3 py-2 rounded-lg border-2 border-card-border font-mono text-xs focus:outline-none focus:border-arcade-amber bg-panel text-fg-base"
-                />
-                <button 
-                  type="submit" 
-                  className="px-3.5 py-2 bg-fg-base text-bg-base rounded-lg hover:opacity-90 active:scale-95 transition-all"
-                >
-                  <Send size={15} />
-                </button>
-              </form>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          <button
+            type="button"
+            onClick={() => {
+              sound.playPop();
+              setMobileTab('chat');
+            }}
+            className={`py-2 px-2 rounded-xl font-black uppercase text-[11px] font-mono flex items-center justify-center gap-1.5 transition-all relative cursor-pointer ${
+              mobileTab === 'chat'
+                ? 'bg-arcade-amber text-black border-2 border-fg-base arcade-shadow-sm'
+                : 'text-fg-base/70 hover:text-fg-base hover:bg-black/5 dark:hover:bg-white/5 border-2 border-transparent'
+            }`}
+          >
+            <MessageSquare size={15} />
+            <span>Chat ({messages.length})</span>
+            {unreadCount > 0 && mobileTab !== 'chat' && (
+              <span className="px-1.5 py-0.2 min-w-[18px] text-center bg-arcade-crimson text-white rounded-full text-[9px] font-bold animate-bounce">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+        </nav>
+      )}
 
       {/* History Slide-over Drawer */}
       <AnimatePresence>

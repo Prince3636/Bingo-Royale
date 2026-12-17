@@ -46,6 +46,7 @@ export const LobbyPage: React.FC = () => {
   const [isReadying, setIsReadying] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isShuffling, setIsShuffling] = useState(false);
+  const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   useEffect(() => {
@@ -107,6 +108,13 @@ export const LobbyPage: React.FC = () => {
   const filledCount = localBoard.flat().filter(n => n !== 0).length;
   const isMyBoardFull = filledCount === 25;
   const isPlayerMarkedReady = Boolean(myPlayer?.ready);
+  const usedNumberSet = new Set(localBoard.flat().filter(n => n !== 0));
+
+  const syncIfComplete = (board: number[][]) => {
+    if (board.flat().filter(n => n !== 0).length === 25) {
+      setBoard(board);
+    }
+  };
 
   // When player modifies board, automatically un-ready on server
   const handleCellClick = (r: number, c: number) => {
@@ -117,25 +125,43 @@ export const LobbyPage: React.FC = () => {
 
     const currentVal = localBoard[r][c];
     if (currentVal !== 0) {
-      // Clear clicked cell
-      const newBoard = localBoard.map((row, rIdx) => 
+      // Clear clicked cell and optionally pre-select the removed number for quick move
+      const newBoard = localBoard.map((row, rIdx) =>
         row.map((cell, cIdx) => (rIdx === r && cIdx === c ? 0 : cell))
       );
       setLocalBoard(newBoard);
+      setSelectedNumber(currentVal);
       return;
     }
 
-    // Find next available number in order 1-25
-    const usedNumbers = localBoard.flat().filter(n => n !== 0);
+    // Place explicitly chosen number from pad, or next unused 1-25 number
+    let targetNum = selectedNumber && !usedNumberSet.has(selectedNumber) ? selectedNumber : null;
+    if (!targetNum) {
+      for (let i = 1; i <= 25; i++) {
+        if (!usedNumberSet.has(i)) {
+          targetNum = i;
+          break;
+        }
+      }
+    }
+    if (!targetNum) return;
+
+    const newBoard = localBoard.map((row, rIdx) =>
+      row.map((cell, cIdx) => (rIdx === r && cIdx === c ? targetNum! : cell))
+    );
+    setLocalBoard(newBoard);
+    syncIfComplete(newBoard);
+
+    // Advance selectedNumber cleanly to next available number
+    const nextUsed = new Set(newBoard.flat().filter(n => n !== 0));
+    let nextChoice: number | null = null;
     for (let i = 1; i <= 25; i++) {
-      if (!usedNumbers.includes(i)) {
-        const newBoard = localBoard.map((row, rIdx) => 
-          row.map((cell, cIdx) => (rIdx === r && cIdx === c ? i : cell))
-        );
-        setLocalBoard(newBoard);
+      if (!nextUsed.has(i)) {
+        nextChoice = i;
         break;
       }
     }
+    setSelectedNumber(nextChoice);
   };
 
   const fillRandom = () => {
@@ -143,6 +169,7 @@ export const LobbyPage: React.FC = () => {
     if (myPlayer?.ready) {
       setPlayerReady(false);
     }
+    setSelectedNumber(null);
     setIsShuffling(true);
     setTimeout(() => {
       const newBoard = generateBingoBoard();
@@ -153,6 +180,41 @@ export const LobbyPage: React.FC = () => {
     toast.success('Board randomized! Click READY when set.', { id: 'board-rnd', icon: '🎲' });
   };
 
+  const autoFillRemaining = () => {
+    sound.playPop();
+    if (myPlayer?.ready) {
+      setPlayerReady(false);
+    }
+    const remaining = Array.from({ length: 25 }, (_, i) => i + 1).filter(n => !usedNumberSet.has(n));
+    for (let i = remaining.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
+    }
+    let idx = 0;
+    const newBoard = localBoard.map(row =>
+      row.map(cell => (cell !== 0 ? cell : remaining[idx++]))
+    );
+    setLocalBoard(newBoard);
+    setSelectedNumber(null);
+    setBoard(newBoard);
+  };
+
+  const applyPreset = (preset: 'sequential' | 'zigzag') => {
+    sound.playPop();
+    if (myPlayer?.ready) {
+      setPlayerReady(false);
+    }
+    const newBoard = Array.from({ length: 5 }, (_, r) =>
+      Array.from({ length: 5 }, (_, c) => {
+        const col = preset === 'zigzag' && r % 2 === 1 ? 4 - c : c;
+        return r * 5 + col + 1;
+      })
+    );
+    setLocalBoard(newBoard);
+    setSelectedNumber(null);
+    setBoard(newBoard);
+  };
+
   const clearBoard = () => {
     sound.playPop();
     if (myPlayer?.ready) {
@@ -160,6 +222,7 @@ export const LobbyPage: React.FC = () => {
     }
     const emptyBoard = Array(5).fill(null).map(() => Array(5).fill(0));
     setLocalBoard(emptyBoard);
+    setSelectedNumber(1);
   };
 
   // Authoritative ready toggle for non-host human player
@@ -270,39 +333,41 @@ export const LobbyPage: React.FC = () => {
   const canStartGame = gameState.players.length >= 2 && unreadyHumanPlayers.length === 0 && isMyBoardFull;
 
   return (
-    <div className="min-h-[100dvh] bg-bg-base text-fg-base flex flex-col font-sans relative pb-20 sm:pb-8 select-none">
-      {/* 1. Top Header for STEP 1: ROOM & PLAYERS */}
-      {lobbyStep === 'room' && (
-        <header className="sticky top-0 z-30 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
-          <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
-            {/* Room Code Badge */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
+    <div className="min-h-[100dvh] bg-bg-base text-fg-base flex flex-col font-sans relative pb-6 sm:pb-8 select-none">
+      {/* 1. Unified Sticky Header for STEP 1 & STEP 2 */}
+      <header className="sticky top-0 z-30 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+          {lobbyStep === 'room' ? (
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+              <div className="hidden sm:flex w-8 h-8 rounded-lg bg-arcade-amber border-2 border-fg-base items-center justify-center font-black text-black text-sm shrink-0">
+                B
+              </div>
               <div className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-panel border-2 border-fg-base arcade-shadow-sm">
                 <span className="text-[10px] font-mono font-bold uppercase text-arcade-amber">ROOM:</span>
                 <span className="font-mono font-black text-sm sm:text-base tracking-widest uppercase">{gameState.roomId}</span>
-                <button 
-                  onClick={copyRoomId} 
-                  className="ml-1 p-1 hover:bg-black/5 dark:hover:bg-white/5 rounded transition-colors text-fg-base"
+                <button
+                  onClick={copyRoomId}
+                  className="ml-1 p-1 hover:bg-black/5 dark:hover:bg-white/5 rounded transition-colors text-fg-base cursor-pointer"
                   title="Copy Room Code"
                 >
                   {copied ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
                 </button>
                 <button
                   onClick={shareInvite}
-                  className="p-1 hover:bg-black/5 dark:hover:bg-white/5 rounded transition-colors text-arcade-amber"
+                  className="p-1 hover:bg-black/5 dark:hover:bg-white/5 rounded transition-colors text-arcade-amber cursor-pointer"
                   title="Share Invite Link"
                 >
                   <Share2 size={14} />
                 </button>
               </div>
-              
-              <div className="hidden xs:flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-panel border border-card-border text-[11px] font-mono">
+
+              <div className="hidden xs:flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-panel-subtle border border-card-border text-[11px] font-mono">
                 <Users size={12} className="text-arcade-amber" />
                 <span>{gameState.players.length}/5</span>
               </div>
 
               {latencyMs !== null && (
-                <div className="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-lg bg-panel border border-card-border text-[10px] font-mono" title={`Latency: ${latencyMs}ms`}>
+                <div className="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-lg bg-panel-subtle border border-card-border text-[10px] font-mono" title={`Latency: ${latencyMs}ms`}>
                   <span className={`w-1.5 h-1.5 rounded-full ${latencyMs < 100 ? 'bg-emerald-500' : latencyMs < 250 ? 'bg-amber-500' : 'bg-red-500'} animate-pulse`} />
                   <span className={`font-bold ${latencyMs < 100 ? 'text-emerald-500' : latencyMs < 250 ? 'text-amber-500' : 'text-red-500'}`}>
                     {latencyMs}ms
@@ -310,359 +375,363 @@ export const LobbyPage: React.FC = () => {
                 </div>
               )}
             </div>
-
-            {/* Action Controls (Sound + Theme + Exit) */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
+          ) : (
+            <div className="flex items-center gap-2">
               <button
-                onClick={() => {
-                  const next = sound.toggleMute();
-                  setIsMuted(next);
-                }}
-                className="w-8 h-8 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base"
-                title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
-                aria-label="Toggle Sound"
+                onClick={() => { sound.playPop(); setLobbyStep('room'); }}
+                className="px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-fg-base bg-panel arcade-shadow-sm font-mono font-bold text-xs uppercase flex items-center gap-1.5 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
               >
-                {isMuted ? <VolumeX size={15} className="opacity-60" /> : <Volume2 size={15} className="text-arcade-amber" />}
+                <ArrowLeft size={14} className="text-arcade-amber" />
+                <span>Back</span>
               </button>
-
-              <button
-                onClick={toggleTheme}
-                className="w-8 h-8 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base"
-                title="Toggle Theme"
-                aria-label="Toggle Theme"
-              >
-                {isDark ? <Sun size={15} className="text-arcade-amber" /> : <Moon size={15} />}
-              </button>
-
-              <button 
-                onClick={confirmExit}
-                className="px-2.5 sm:px-3 py-1.5 rounded-lg border-2 border-fg-base text-arcade-crimson hover:bg-red-500/10 font-bold uppercase text-xs flex items-center gap-1.5 transition-colors"
-                title="Leave Room"
-              >
-                <LogOut size={13} />
-                <span className="hidden xs:inline">Leave</span>
-              </button>
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-panel-subtle border border-card-border font-mono text-xs">
+                <span className="opacity-60 text-[10px]">ROOM:</span>
+                <strong className="font-black text-arcade-amber">{gameState.roomId}</strong>
+                {latencyMs !== null && (
+                  <span className={`hidden xs:inline text-[10px] font-bold ${latencyMs < 100 ? 'text-emerald-500' : latencyMs < 250 ? 'text-amber-500' : 'text-red-500'}`}>
+                    • {latencyMs}ms
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-        </header>
-      )}
+          )}
 
-      {/* 2. Top Header for STEP 2: DEDICATED 5X5 BOARD CUSTOMIZER */}
-      {lobbyStep === 'board' && (
-        <header className="sticky top-0 z-30 bg-panel/95 backdrop-blur-md border-b-2 border-fg-base px-3 sm:px-6 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
-          <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
-            {/* Back to Room button */}
+          {/* Action Controls (Chat + Sound + Theme + Leave — Zero Floating Overlap!) */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
-              onClick={() => { sound.playPop(); setLobbyStep('room'); }}
-              className="px-2.5 sm:px-3 py-1.5 rounded-xl border-2 border-fg-base bg-panel arcade-shadow-sm font-mono font-bold text-xs uppercase flex items-center gap-1.5 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+              onClick={() => { sound.playPop(); setIsChatOpen(true); }}
+              className="relative h-8 px-2.5 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center gap-1 hover:scale-105 active:scale-95 transition-all text-fg-base cursor-pointer"
+              title="Lobby Chat"
+              aria-label="Open Lobby Chat"
             >
-              <ArrowLeft size={14} className="text-arcade-amber" />
-              <span>Back to Room</span>
-            </button>
-
-            {/* Room Indicator Pill */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-panel border border-card-border font-mono text-xs">
-              <span className="opacity-60 text-[10px]">ROOM:</span>
-              <strong className="font-black text-arcade-amber">{gameState.roomId}</strong>
-              {latencyMs !== null && (
-                <span className={`text-[10px] font-bold ${latencyMs < 100 ? 'text-emerald-500' : latencyMs < 250 ? 'text-amber-500' : 'text-red-500'}`}>
-                  • {latencyMs}ms
+              <MessageSquare size={14} className="text-arcade-amber" />
+              <span className="hidden sm:inline font-mono font-bold text-[11px] uppercase">Chat</span>
+              {unreadCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-arcade-crimson text-white font-mono font-bold text-[9px] animate-bounce">
+                  {unreadCount}
                 </span>
               )}
-            </div>
+            </button>
 
-            {/* Action Controls (Sound + Theme + Exit) */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                onClick={() => {
-                  const next = sound.toggleMute();
-                  setIsMuted(next);
-                }}
-                className="w-8 h-8 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base"
-                title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
-                aria-label="Toggle Sound"
-              >
-                {isMuted ? <VolumeX size={15} className="opacity-60" /> : <Volume2 size={15} className="text-arcade-amber" />}
-              </button>
+            <button
+              onClick={() => {
+                const next = sound.toggleMute();
+                setIsMuted(next);
+              }}
+              className="w-8 h-8 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base cursor-pointer"
+              title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+              aria-label="Toggle Sound"
+            >
+              {isMuted ? <VolumeX size={15} className="opacity-60" /> : <Volume2 size={15} className="text-arcade-amber" />}
+            </button>
 
-              <button
-                onClick={toggleTheme}
-                className="w-8 h-8 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base"
-                title="Toggle Theme"
-                aria-label="Toggle Theme"
-              >
-                {isDark ? <Sun size={15} className="text-arcade-amber" /> : <Moon size={15} />}
-              </button>
+            <button
+              onClick={toggleTheme}
+              className="w-8 h-8 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base cursor-pointer"
+              title="Toggle Theme"
+              aria-label="Toggle Theme"
+            >
+              {isDark ? <Sun size={15} className="text-arcade-amber" /> : <Moon size={15} />}
+            </button>
 
-              <button 
-                onClick={confirmExit}
-                className="px-2.5 sm:px-3 py-1.5 rounded-lg border-2 border-fg-base text-arcade-crimson hover:bg-red-500/10 font-bold uppercase text-xs flex items-center gap-1.5 transition-colors"
-                title="Leave Room"
-              >
-                <LogOut size={13} />
-                <span className="hidden xs:inline">Leave</span>
-              </button>
-            </div>
+            <button
+              onClick={confirmExit}
+              className="px-2.5 sm:px-3 py-1.5 rounded-lg border-2 border-fg-base text-arcade-crimson hover:bg-red-500/10 font-bold uppercase text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Leave Room"
+            >
+              <LogOut size={13} />
+              <span className="hidden xs:inline">Leave</span>
+            </button>
           </div>
-        </header>
-      )}
+        </div>
+      </header>
 
-      {/* Main Content Container (No toggle bar at top!) */}
-      <main className="max-w-xl mx-auto w-full p-3 sm:p-5 flex-1 flex flex-col">
+      {/* Main Content Container (Desktop Bento Grid / Mobile Clean Stack) */}
+      <main className="max-w-6xl mx-auto w-full p-3 sm:p-5 lg:p-6 flex-1 flex flex-col">
 
-        {/* STEP 1: ROOM & PLAYERS SETUP */}
+        {/* STEP 1: ROOM & PLAYERS SETUP (Concept 2 Bento Grid on Desktop) */}
         {lobbyStep === 'room' && (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className="space-y-4 flex-1 flex flex-col"
+            className="flex-1 flex flex-col gap-4 lg:gap-5"
           >
-            {/* Invite Friends Banner (Online Cloud Rooms Only — Local LAN uses automatic discovery) */}
-            {gameMode !== 'local' && (
-              <div className="p-3 sm:p-3.5 rounded-2xl bg-panel border-2 border-dashed border-arcade-amber/60 flex items-center justify-between gap-3 arcade-shadow-sm">
-              <div className="min-w-0">
-                <div className="text-xs font-bold font-mono uppercase text-fg-base flex items-center gap-1.5">
-                  <Sparkles size={13} className="text-arcade-amber" />
-                  <span>{t('inviteFriendsTitle')}</span>
-                </div>
-                <div className="text-[11px] font-mono opacity-60 truncate">
-                  {t('inviteFriendsSub')}
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => { sound.playPop(); setIsQrModalOpen(true); }}
-                  className="px-2.5 py-1.5 rounded-xl border-2 border-fg-base bg-panel font-bold uppercase text-xs font-mono flex items-center gap-1 hover:bg-black/5 dark:hover:bg-white/5 active:scale-95 transition-all cursor-pointer"
-                  title="Show Room QR Code"
-                >
-                  <QrCode size={14} className="text-arcade-amber" />
-                  <span className="hidden xs:inline">QR</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={shareWhatsApp}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-black uppercase text-xs font-mono arcade-shadow flex items-center gap-1.5 hover:bg-emerald-500 active:scale-95 transition-all cursor-pointer"
-                  title="Share on WhatsApp"
-                >
-                  <MessageCircle size={13} />
-                  <span>WA</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={shareInvite}
-                  className="px-3 py-1.5 rounded-xl bg-arcade-amber text-black font-black uppercase text-xs font-mono arcade-shadow flex items-center gap-1.5 hover:scale-105 active:scale-95 transition-all cursor-pointer"
-                  title="Share Invite via Apps"
-                >
-                  <Share2 size={13} />
-                  <span>Share</span>
-                </button>
-              </div>
-              </div>
-            )}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 flex-1 items-stretch">
+              {/* LEFT BENTO CARD: Match Configuration & Invite */}
+              <div className="lg:col-span-6 p-4 sm:p-5 rounded-2xl bg-panel border-2 border-fg-base arcade-shadow flex flex-col justify-between gap-4">
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between pb-2.5 border-b-2 border-card-border">
+                    <h2 className="font-black uppercase tracking-wider text-xs sm:text-sm italic flex items-center gap-1.5">
+                      <Shield size={15} className="text-arcade-amber" />
+                      <span>Match Configuration</span>
+                    </h2>
+                    <span className="text-[11px] font-mono opacity-70">
+                      {gameState.targetRounds === 1 ? t('singleMatch') : `${t('bestOf')} ${gameState.targetRounds}`}
+                    </span>
+                  </div>
 
-            {/* Match Rounds Card */}
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-panel border-2 border-fg-base arcade-shadow">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-mono font-bold uppercase flex items-center gap-1.5 text-arcade-amber">
-                  <Shield size={14} /> {t('matchLength')}
-                </span>
-                <span className="text-[11px] font-mono opacity-70">
-                  {gameState.targetRounds === 1 ? t('singleMatch') : `${t('bestOf')} ${gameState.targetRounds}`}
-                </span>
-              </div>
+                  {/* Match Length */}
+                  <div>
+                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider opacity-70 mb-1.5">
+                      {t('matchLength')}
+                    </label>
+                    {isHost ? (
+                      <div className="grid grid-cols-3 gap-2">
+                        {[1, 3, 5].map(r => (
+                          <button
+                            key={r}
+                            onClick={() => {
+                              sound.playPop();
+                              setRounds(r);
+                            }}
+                            className={`py-2 px-3 rounded-xl border-2 font-mono font-black text-xs uppercase tracking-wider transition-all cursor-pointer ${
+                              gameState.targetRounds === r
+                                ? 'border-fg-base bg-fg-base text-bg-base shadow-sm scale-[1.02]'
+                                : 'border-card-border bg-panel-subtle hover:border-arcade-amber'
+                            }`}
+                          >
+                            {r} {r === 1 ? 'Round' : 'Rounds'}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="py-2 px-3 rounded-xl border border-card-border bg-panel-subtle text-arcade-amber font-mono font-bold text-xs text-center">
+                        🏆 Host selected: {gameState.targetRounds} {gameState.targetRounds === 1 ? 'Round' : 'Rounds'}
+                      </div>
+                    )}
+                  </div>
 
-              {isHost ? (
-                <div className="grid grid-cols-3 gap-2">
-                  {[1, 3, 5].map(r => (
-                    <button
-                      key={r}
-                      onClick={() => {
-                        sound.playPop();
-                        setRounds(r);
-                      }}
-                      className={`py-2 px-3 rounded-xl border-2 font-mono font-black text-xs uppercase tracking-wider transition-all cursor-pointer ${
-                        gameState.targetRounds === r
-                          ? 'border-fg-base bg-fg-base text-bg-base shadow-sm scale-[1.02]'
-                          : 'border-card-border bg-panel hover:border-arcade-amber'
-                      }`}
-                    >
-                      {r} {r === 1 ? 'Round' : 'Rounds'}
-                    </button>
-                  ))}
+                  {/* Game Mode Selector */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider opacity-70">
+                        Game Mode
+                      </span>
+                      <span className="text-[10px] font-mono font-black uppercase text-arcade-amber">
+                        {gameState.gameVariant === 'blitz'
+                          ? '⚡ Speed Blitz (5s)'
+                          : gameState.gameVariant === 'blackout'
+                          ? '⬛ Blackout (All 25)'
+                          : '👑 Classic (5 Lines • 15s)'}
+                      </span>
+                    </div>
+                    {isHost && (
+                      <div className="grid grid-cols-3 gap-2 font-mono text-[10px] font-black">
+                        {[
+                          { id: 'classic' as MatchVariant, label: 'Classic', sub: '5 Lines • 15s' },
+                          { id: 'blitz' as MatchVariant, label: '⚡ Blitz', sub: '5 Lines • 5s' },
+                          { id: 'blackout' as MatchVariant, label: '⬛ Blackout', sub: 'All 25 • 15s' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              sound.playPop();
+                              setGameVariant(opt.id);
+                            }}
+                            className={`py-2.5 px-2 rounded-xl border-2 text-center transition-all cursor-pointer ${
+                              (gameState.gameVariant || 'classic') === opt.id
+                                ? 'border-arcade-amber bg-arcade-amber/20 text-fg-base scale-[1.02] arcade-shadow-sm'
+                                : 'border-card-border bg-panel-subtle text-fg-base/70 hover:border-fg-base'
+                            }`}
+                          >
+                            <div className="uppercase">{opt.label}</div>
+                            <div className="text-[9px] opacity-70 font-normal mt-0.5">{opt.sub}</div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              ) : (
-                <div className="py-2 px-3 rounded-xl border border-card-border bg-panel text-arcade-amber font-mono font-bold text-xs text-center">
-                  🏆 Host selected: {gameState.targetRounds} {gameState.targetRounds === 1 ? 'Round' : 'Rounds'}
-                </div>
-              )}
 
-              {/* Game Mode Selector (Classic / Speed Blitz 5s / Blackout 25) */}
-              <div className="mt-3 pt-3 border-t border-card-border/60">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-mono font-bold uppercase opacity-75">
-                    Game Mode:
-                  </span>
-                  <span className="text-[10px] font-mono font-black uppercase text-arcade-amber">
-                    {gameState.gameVariant === 'blitz'
-                      ? '⚡ Speed Blitz (5s Turn)'
-                      : gameState.gameVariant === 'blackout'
-                      ? '⬛ Blackout (All 25)'
-                      : '👑 Classic (5 Lines • 15s)'}
-                  </span>
-                </div>
-                {isHost && (
-                  <div className="grid grid-cols-3 gap-2 font-mono text-[10px] font-black">
-                    {[
-                      { id: 'classic' as MatchVariant, label: 'Classic', sub: '5 Lines • 15s' },
-                      { id: 'blitz' as MatchVariant, label: '⚡ Blitz', sub: '5 Lines • 5s' },
-                      { id: 'blackout' as MatchVariant, label: '⬛ Blackout', sub: 'All 25 • 15s' },
-                    ].map((opt) => (
+                {/* Invite Friends Card (Inside Left Bento Card for Online Rooms) */}
+                {gameMode !== 'local' && (
+                  <div className="p-3 rounded-xl bg-panel-subtle border-2 border-dashed border-arcade-amber/60 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {qrDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => { sound.playPop(); setIsQrModalOpen(true); }}
+                          className="hidden sm:block p-1 bg-white rounded-lg border border-fg-base shrink-0 hover:scale-105 transition-transform cursor-pointer"
+                          title="Enlarge Room QR Code"
+                        >
+                          <img src={qrDataUrl} alt="Room QR" className="w-10 h-10 block" />
+                        </button>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold font-mono uppercase text-fg-base flex items-center gap-1.5">
+                          <Sparkles size={13} className="text-arcade-amber shrink-0" />
+                          <span className="truncate">{t('inviteFriendsTitle')}</span>
+                        </div>
+                        <div className="text-[11px] font-mono opacity-65 truncate">
+                          {t('inviteFriendsSub')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
-                        key={opt.id}
                         type="button"
-                        onClick={() => {
-                          sound.playPop();
-                          setGameVariant(opt.id);
-                        }}
-                        className={`py-1.5 px-2 rounded-xl border-2 text-center transition-all cursor-pointer ${
-                          (gameState.gameVariant || 'classic') === opt.id
-                            ? 'border-arcade-amber bg-arcade-amber/20 text-fg-base scale-[1.02]'
-                            : 'border-card-border bg-panel-subtle text-fg-base/70 hover:border-fg-base'
-                        }`}
+                        onClick={() => { sound.playPop(); setIsQrModalOpen(true); }}
+                        className="sm:hidden px-2.5 py-1.5 rounded-xl border-2 border-fg-base bg-panel font-bold uppercase text-xs font-mono flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+                        title="Show Room QR Code"
                       >
-                        <div className="uppercase">{opt.label}</div>
-                        <div className="text-[9px] opacity-70 font-normal">{opt.sub}</div>
+                        <QrCode size={14} className="text-arcade-amber" />
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={shareWhatsApp}
+                        className="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white font-black uppercase text-xs font-mono arcade-shadow-sm flex items-center gap-1 hover:bg-emerald-500 active:scale-95 transition-all cursor-pointer"
+                        title="Share on WhatsApp"
+                      >
+                        <MessageCircle size={13} />
+                        <span>WA</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={shareInvite}
+                        className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-arcade-amber text-black font-black uppercase text-xs font-mono arcade-shadow-sm flex items-center gap-1 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                        title="Share Invite via Apps"
+                      >
+                        <Share2 size={13} />
+                        <span>Share</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
-            </div>
 
-            {/* Players List Card */}
-            <div className="p-4 rounded-2xl bg-panel border-2 border-fg-base arcade-shadow flex-1 flex flex-col">
-              <div className="flex items-center justify-between pb-2 mb-3 border-b-2 border-card-border">
-                <div className="flex items-center gap-2">
-                  <Users size={16} className="text-arcade-amber" />
-                  <h2 className="font-black uppercase tracking-wider text-xs sm:text-sm italic">
-                    {t('playersHeader')} ({gameState.players.length}/5)
-                  </h2>
+              {/* RIGHT BENTO CARD: Players & Roster */}
+              <div className="lg:col-span-6 p-4 sm:p-5 rounded-2xl bg-panel border-2 border-fg-base arcade-shadow flex flex-col">
+                <div className="flex items-center justify-between pb-2.5 mb-3 border-b-2 border-card-border">
+                  <div className="flex items-center gap-2">
+                    <Users size={16} className="text-arcade-amber" />
+                    <h2 className="font-black uppercase tracking-wider text-xs sm:text-sm italic">
+                      {t('playersHeader')} ({gameState.players.length}/5)
+                    </h2>
+                  </div>
+                  <div className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    Ready: {readyPlayersCount}/{gameState.players.length}
+                  </div>
                 </div>
-                <div className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                  Ready: {readyPlayersCount}/{gameState.players.length}
-                </div>
-              </div>
 
-              {/* Player Rows */}
-              <div className="space-y-2 flex-1">
-                {gameState.players.map((player) => {
-                  const isReady = player.ready || player.isBot;
-                  const isMe = player.id === myPlayer?.id;
+                {/* Player Rows */}
+                <div className="space-y-2 flex-1">
+                  {gameState.players.map((player) => {
+                    const isReady = player.ready || player.isBot;
+                    const isMe = player.id === myPlayer?.id;
 
-                  return (
-                    <div 
-                      key={player.id} 
-                      className={`flex items-center justify-between p-2.5 rounded-xl border-2 transition-all ${
-                        isMe 
-                          ? 'bg-arcade-amber/10 border-arcade-amber' 
-                          : 'bg-panel-subtle border-card-border'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className={`w-8 h-8 rounded-lg border-2 flex items-center justify-center font-black text-sm shrink-0 ${
-                          player.isBot 
-                            ? 'bg-arcade-purple text-white border-fg-base' 
-                            : 'bg-fg-base text-bg-base border-fg-base'
-                        }`}>
-                          {player.avatar || (player.isBot ? '🤖' : player.name.slice(0, 1).toUpperCase())}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-xs truncate">{player.name}</span>
-                            {isMe && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-arcade-amber text-black font-black uppercase">
-                                YOU
-                              </span>
-                            )}
-                            {player.isHost && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-fg-base text-bg-base font-bold uppercase">
-                                HOST
-                              </span>
-                            )}
+                    return (
+                      <div
+                        key={player.id}
+                        className={`flex items-center justify-between p-2.5 rounded-xl border-2 transition-all ${
+                          isMe
+                            ? 'bg-arcade-amber/10 border-arcade-amber'
+                            : 'bg-panel-subtle border-card-border'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className={`w-8 h-8 rounded-lg border-2 flex items-center justify-center font-black text-sm shrink-0 ${
+                            player.isBot
+                              ? 'bg-arcade-purple text-white border-fg-base'
+                              : 'bg-fg-base text-bg-base border-fg-base'
+                          }`}>
+                            {player.avatar || (player.isBot ? '🤖' : player.name.slice(0, 1).toUpperCase())}
                           </div>
-                          <span className="text-[10px] font-mono opacity-60">
-                            {player.isBot ? 'Computer Bot' : player.connected ? 'Online' : 'Reconnecting...'}
-                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-xs truncate">{player.name}</span>
+                              {isMe && (
+                                <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-arcade-amber text-black font-black uppercase">
+                                  YOU
+                                </span>
+                              )}
+                              {player.isHost && (
+                                <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-fg-base text-bg-base font-bold uppercase">
+                                  HOST
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] font-mono opacity-60">
+                              {player.isBot ? 'Computer Bot' : player.connected ? 'Online' : 'Reconnecting...'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {isReady ? (
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-mono font-bold flex items-center gap-1">
+                              <CheckCircle2 size={11} /> Ready
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md bg-arcade-amber/15 text-arcade-amber border border-arcade-amber/30 text-[10px] font-mono font-bold">
+                              Setting up...
+                            </span>
+                          )}
+
+                          {isHost && !player.isHost && (
+                            <button
+                              onClick={() => { sound.playPop(); kickPlayer(player.id); }}
+                              className="p-1 rounded text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
+                              title="Remove from room"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
                         </div>
                       </div>
+                    );
+                  })}
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {isReady ? (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-mono font-bold flex items-center gap-1">
-                            <CheckCircle2 size={11} /> Ready
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-md bg-arcade-amber/15 text-arcade-amber border border-arcade-amber/30 text-[10px] font-mono font-bold">
-                            Setting up...
-                          </span>
-                        )}
+                  {/* Add Computer Bot slot */}
+                  {isHost && gameState.players.length < 5 && (
+                    <button
+                      onClick={() => { sound.playPop(); addBot(); }}
+                      className="w-full p-2.5 rounded-xl border-2 border-dashed border-arcade-amber/50 hover:border-arcade-amber hover:bg-arcade-amber/10 text-fg-base text-xs font-mono font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                      <Plus size={15} className="text-arcade-amber" />
+                      <span>{t('addBotBtn')} ({gameState.players.length}/5)</span>
+                    </button>
+                  )}
 
-                        {/* Kick player/bot button for host */}
-                        {isHost && !player.isHost && (
-                          <button
-                            onClick={() => { sound.playPop(); kickPlayer(player.id); }}
-                            className="p-1 rounded text-red-500 hover:bg-red-500/10 transition-colors"
-                            title="Remove from room"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
+                  {/* Subtle Empty Slots on Desktop for visual balance up to 5 players */}
+                  {Array.from({ length: Math.max(0, 5 - gameState.players.length - (isHost && gameState.players.length < 5 ? 1 : 0)) }).map((_, idx) => (
+                    <div
+                      key={`empty-${idx}`}
+                      className="hidden lg:flex items-center justify-between px-3 py-2 rounded-xl border border-dashed border-card-border/70 bg-panel-subtle/30 text-[11px] font-mono opacity-45"
+                    >
+                      <span>Empty Slot</span>
+                      <span>Waiting for player...</span>
                     </div>
-                  );
-                })}
-
-                {/* Add Computer Bot slot */}
-                {isHost && gameState.players.length < 5 && (
-                  <button
-                    onClick={() => { sound.playPop(); addBot(); }}
-                    className="w-full p-2.5 rounded-xl border-2 border-dashed border-card-border hover:border-arcade-amber hover:bg-arcade-amber/5 text-fg-base text-xs font-mono font-bold flex items-center justify-center gap-2 transition-all cursor-pointer"
-                  >
-                    <Plus size={15} className="text-arcade-amber" />
-                    <span>{t('addBotBtn')} ({gameState.players.length}/5)</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Step 1 Next Action Button */}
-              <div className="pt-4 border-t-2 border-card-border mt-4">
-                <button
-                  onClick={() => { sound.playPop(); setLobbyStep('board'); }}
-                  className="w-full py-3.5 px-4 bg-fg-base text-bg-base font-black text-sm uppercase tracking-wider rounded-xl arcade-shadow flex items-center justify-center gap-2 hover:scale-[1.01] active:translate-y-0.5 transition-all cursor-pointer"
-                >
-                  <span>{t('setupBoardBtn')}</span>
-                  <ArrowRight size={17} className="text-arcade-amber" />
-                </button>
+                  ))}
+                </div>
               </div>
             </div>
+
+            {/* Full-Width Primary CTA Bar (Zero Overlap) */}
+            <button
+              onClick={() => { sound.playPop(); setLobbyStep('board'); }}
+              className="w-full py-3.5 px-6 bg-arcade-amber text-black font-black text-sm sm:text-base uppercase tracking-wider rounded-2xl border-2 border-fg-base arcade-shadow flex items-center justify-center gap-2 hover:brightness-105 active:translate-y-0.5 transition-all cursor-pointer"
+            >
+              <span>{t('setupBoardBtn')}</span>
+              <ArrowRight size={18} />
+            </button>
           </motion.div>
         )}
 
         {/* STEP 2: DEDICATED 5X5 BOARD CUSTOMIZER & START GAME */}
         {lobbyStep === 'board' && (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, scale: 0.98 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.98 }}
-            className="space-y-4 flex-1 flex flex-col items-center"
+            className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 flex-1 items-start max-w-4xl mx-auto w-full"
           >
-            {/* Board Setup Card */}
-            <div className="w-full max-w-[380px] p-4 sm:p-5 rounded-2xl bg-panel border-2 border-fg-base arcade-shadow flex flex-col items-center">
-              
+            {/* Left / Center: Board Setup Card */}
+            <div className="lg:col-span-7 w-full max-w-[400px] lg:max-w-none mx-auto p-3.5 sm:p-5 rounded-2xl bg-panel border-2 border-fg-base arcade-shadow flex flex-col items-center">
               {/* Board header controls */}
-              <div className="w-full flex items-center justify-between mb-3 pb-2 border-b-2 border-card-border">
+              <div className="w-full flex items-center justify-between mb-2.5 pb-2 border-b-2 border-card-border">
                 <div className="text-xs font-mono font-bold uppercase flex items-center gap-1.5">
                   <Sparkles size={14} className="text-arcade-amber" />
                   <span>{t('customizeBoardTitle')}</span>
@@ -685,21 +754,43 @@ export const LobbyPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Progress status */}
-              <div className="w-full flex items-center justify-between mb-3 text-xs font-mono">
-                <span className="opacity-70">{t('numbersPlaced')}</span>
-                <span className={`font-black ${isMyBoardFull ? 'text-emerald-500' : 'text-arcade-amber'}`}>
-                  {filledCount} / 25 {isMyBoardFull && t('completeCheck')}
-                </span>
+              {/* Progress status + bar */}
+              <div className="w-full mb-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-mono">
+                  <span className="opacity-70">{t('numbersPlaced')}</span>
+                  <span className={`font-black ${isMyBoardFull ? 'text-emerald-500' : 'text-arcade-amber'}`}>
+                    {filledCount} / 25 {isMyBoardFull && t('completeCheck')}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-card-border/60 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      isMyBoardFull ? 'bg-emerald-500' : 'bg-arcade-amber'
+                    }`}
+                    style={{ width: `${(filledCount / 25) * 100}%` }}
+                  />
+                </div>
               </div>
 
-              {/* 5x5 Grid with 3D Card Flip Animation on Randomize */}
-              <motion.div 
-                animate={{ rotateY: isShuffling ? 90 : 0, scale: isShuffling ? 0.96 : 1 }} 
-                transition={{ duration: 0.16, ease: 'easeInOut' }} 
-                className="w-full grid grid-cols-5 gap-2 mb-4"
+              {/* B-I-N-G-O Header Letters */}
+              <div className="w-full max-w-[350px] grid grid-cols-5 gap-1.5 sm:gap-2 mb-1.5">
+                {['B', 'I', 'N', 'G', 'O'].map((letter) => (
+                  <div
+                    key={letter}
+                    className="text-center font-black italic text-sm sm:text-base text-arcade-amber tracking-wider"
+                  >
+                    {letter}
+                  </div>
+                ))}
+              </div>
+
+              {/* 5x5 Grid */}
+              <motion.div
+                animate={{ rotateY: isShuffling ? 90 : 0, scale: isShuffling ? 0.96 : 1 }}
+                transition={{ duration: 0.16, ease: 'easeInOut' }}
+                className="w-full max-w-[350px] grid grid-cols-5 gap-1.5 sm:gap-2"
               >
-                {localBoard.map((row, rIdx) => 
+                {localBoard.map((row, rIdx) =>
                   row.map((val, cIdx) => {
                     const isFilled = val !== 0;
                     return (
@@ -709,6 +800,8 @@ export const LobbyPage: React.FC = () => {
                         className={`aspect-square rounded-xl border-2 flex items-center justify-center font-black text-base sm:text-xl transition-all cursor-pointer select-none ${
                           isFilled
                             ? 'bg-panel border-2 border-fg-base text-fg-base arcade-shadow-sm hover:border-arcade-amber scale-[0.98]'
+                            : selectedNumber
+                            ? 'bg-arcade-amber/10 border-arcade-amber/60 border-dashed hover:border-arcade-amber text-arcade-amber/80 hover:scale-105'
                             : 'bg-panel-subtle border-card-border border-dashed hover:border-arcade-amber text-fg-base/40 hover:scale-105'
                         }`}
                       >
@@ -718,95 +811,181 @@ export const LobbyPage: React.FC = () => {
                   })
                 )}
               </motion.div>
+            </div>
 
-              {/* SINGLE Action Button (No duplicates!) */}
-              <div className="w-full space-y-2">
-                  {isHost ? (
-                    (() => {
-                      if (gameState.players.length < 2) {
-                        return (
-                          <button
-                            onClick={() => { sound.playPop(); setLobbyStep('room'); }}
-                            className="w-full py-3 px-4 bg-arcade-amber/20 border-2 border-arcade-amber text-arcade-amber font-mono font-bold text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 hover:bg-arcade-amber/30 transition-all cursor-pointer"
-                          >
-                            <span>⚠️ Need 2+ Players (Click to Add Bot)</span>
-                          </button>
-                        );
-                      }
-                      if (!isMyBoardFull) {
-                        return (
-                          <button
-                            onClick={fillRandom}
-                            className="w-full py-3 px-4 bg-arcade-amber text-black font-black text-xs uppercase tracking-wider rounded-xl arcade-shadow flex items-center justify-center gap-2 hover:brightness-105 active:scale-95 transition-all cursor-pointer"
-                          >
-                            <RefreshCw size={15} />
-                            <span>Click Randomize to complete your board ({filledCount}/25)</span>
-                          </button>
-                        );
-                      }
-                      if (unreadyHumanPlayers.length > 0) {
-                        return (
-                          <div className="w-full py-3 px-4 bg-panel border-2 border-card-border text-fg-base opacity-75 font-mono font-bold text-xs uppercase text-center rounded-xl">
-                            ⏳ Waiting for {unreadyHumanPlayers[0].name} to click Ready...
-                          </div>
-                        );
-                      }
-                      return (
-                        <button
-                          onClick={() => { sound.playVictory(); startGame(); }}
-                          className="w-full py-3.5 px-4 bg-arcade-emerald text-black font-black text-base uppercase tracking-wider rounded-xl arcade-shadow flex items-center justify-center gap-2 hover:brightness-105 active:scale-95 transition-all cursor-pointer glow-emerald"
-                        >
-                          <Play size={18} fill="currentColor" />
-                          <span>START GAME 🚀</span>
-                        </button>
-                      );
-                    })()
-                  ) : (
+            {/* Right: Interactive 1-25 Number Pad + Quick Presets + Start / Ready CTA */}
+            <div className="lg:col-span-5 w-full max-w-[400px] lg:max-w-none mx-auto space-y-3">
+              {/* Interactive Numbers Pad & Quick Presets */}
+              <div className="p-3.5 rounded-2xl bg-panel border-2 border-fg-base arcade-shadow space-y-2.5">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="font-bold uppercase opacity-75">
+                    {isMyBoardFull
+                      ? 'Tap any tile to swap'
+                      : selectedNumber
+                      ? `Placing #${selectedNumber} — tap tile`
+                      : 'Tap number or tile to place'}
+                  </span>
+                  {!isMyBoardFull && filledCount > 0 && (
                     <button
-                      onClick={handleToggleReady}
-                      disabled={isReadying || (!isMyBoardFull && !myPlayer?.ready)}
-                      className={`w-full py-3.5 px-4 font-black text-sm uppercase tracking-wider rounded-xl arcade-shadow flex items-center justify-center gap-2 active:scale-95 transition-all cursor-pointer ${
-                        myPlayer?.ready
-                          ? 'bg-red-600 text-white border-2 border-fg-base hover:bg-red-700'
-                          : isMyBoardFull
-                          ? 'bg-emerald-500 text-white border-2 border-fg-base hover:bg-emerald-600 glow-emerald'
-                          : 'bg-panel text-fg-base border-2 border-fg-base opacity-40 cursor-not-allowed'
-                      }`}
+                      type="button"
+                      onClick={autoFillRemaining}
+                      className="px-2 py-0.5 rounded-md bg-arcade-amber/20 border border-arcade-amber/50 text-arcade-amber font-black uppercase text-[10px] hover:bg-arcade-amber/30 transition-colors cursor-pointer"
                     >
-                      {myPlayer?.ready ? <X size={16} /> : <CheckCircle2 size={16} />}
-                      <span>
-                        {isReadying
-                          ? 'Updating...'
-                          : myPlayer?.ready
-                          ? 'CANCEL READY ✕'
-                          : isMyBoardFull
-                          ? 'READY UP ✅'
-                          : `Fill Board First (${filledCount}/25)`}
-                      </span>
+                      Auto-Fill
                     </button>
                   )}
                 </div>
 
+                {/* 1-25 Tap Pad */}
+                <div className="grid grid-cols-7 sm:grid-cols-9 lg:grid-cols-5 gap-1">
+                  {Array.from({ length: 25 }, (_, i) => i + 1).map((num) => {
+                    const isUsed = usedNumberSet.has(num);
+                    const isSelected = selectedNumber === num && !isUsed;
+                    return (
+                      <button
+                        key={num}
+                        type="button"
+                        disabled={isUsed}
+                        onClick={() => {
+                          sound.playPop();
+                          setSelectedNumber(isSelected ? null : num);
+                        }}
+                        className={`h-7 sm:h-8 rounded-lg border font-mono font-black text-xs transition-all select-none ${
+                          isUsed
+                            ? 'border-card-border/40 bg-panel-subtle/40 text-fg-base/25 line-through cursor-default'
+                            : isSelected
+                            ? 'border-arcade-amber bg-arcade-amber text-black scale-105 arcade-shadow-sm cursor-pointer'
+                            : 'border-card-border bg-panel-subtle text-fg-base hover:border-arcade-amber cursor-pointer'
+                        }`}
+                      >
+                        {num}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Quick Presets Row */}
+                <div className="pt-2 border-t border-card-border/60 flex items-center gap-1.5 font-mono text-[10px] font-bold">
+                  <span className="opacity-60 uppercase shrink-0">Presets:</span>
+                  <button
+                    type="button"
+                    onClick={() => applyPreset('sequential')}
+                    className="flex-1 py-1 px-2 rounded-lg border border-card-border bg-panel-subtle hover:border-arcade-amber uppercase transition-colors cursor-pointer"
+                  >
+                    1-25
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyPreset('zigzag')}
+                    className="flex-1 py-1 px-2 rounded-lg border border-card-border bg-panel-subtle hover:border-arcade-amber uppercase transition-colors cursor-pointer"
+                  >
+                    Zig-Zag
+                  </button>
+                  <button
+                    type="button"
+                    onClick={fillRandom}
+                    className="flex-1 py-1 px-2 rounded-lg border border-arcade-amber/50 bg-arcade-amber/15 text-arcade-amber hover:bg-arcade-amber/25 uppercase transition-colors cursor-pointer"
+                  >
+                    Random
+                  </button>
+                </div>
               </div>
-            </motion.div>
-          )}
+
+              <div className="hidden lg:block p-3.5 rounded-2xl bg-panel border-2 border-fg-base arcade-shadow space-y-2 text-xs font-mono">
+                <div className="flex items-center justify-between pb-1.5 border-b border-card-border">
+                  <span className="font-black uppercase text-arcade-amber">Match Summary</span>
+                  <span>{gameState.players.length}/5 Players</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="opacity-70">Mode:</span>
+                  <span className="font-bold uppercase">
+                    {gameState.gameVariant === 'blitz'
+                      ? '⚡ Blitz 5s'
+                      : gameState.gameVariant === 'blackout'
+                      ? '⬛ Blackout 25'
+                      : '👑 Classic'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="opacity-70">Rounds / Ready:</span>
+                  <span className="font-bold">
+                    {gameState.targetRounds}R • <span className="text-emerald-500">{readyPlayersCount}/{gameState.players.length}</span>
+                  </span>
+                </div>
+              </div>
+
+              {/* SINGLE Action Button */}
+              <div className="w-full space-y-2">
+                {isHost ? (
+                  (() => {
+                    if (gameState.players.length < 2) {
+                      return (
+                        <button
+                          onClick={() => { sound.playPop(); setLobbyStep('room'); }}
+                          className="w-full py-3.5 px-4 bg-arcade-amber/20 border-2 border-arcade-amber text-arcade-amber font-mono font-bold text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 hover:bg-arcade-amber/30 transition-all cursor-pointer"
+                        >
+                          <span>⚠️ Need 2+ Players (Click to Add Bot)</span>
+                        </button>
+                      );
+                    }
+                    if (!isMyBoardFull) {
+                      return (
+                        <button
+                          onClick={fillRandom}
+                          className="w-full py-3.5 px-4 bg-arcade-amber text-black font-black text-xs uppercase tracking-wider rounded-xl border-2 border-fg-base arcade-shadow flex items-center justify-center gap-2 hover:brightness-105 active:scale-95 transition-all cursor-pointer"
+                        >
+                          <RefreshCw size={15} />
+                          <span>Randomize to Complete ({filledCount}/25)</span>
+                        </button>
+                      );
+                    }
+                    if (unreadyHumanPlayers.length > 0) {
+                      return (
+                        <div className="w-full py-3.5 px-4 bg-panel border-2 border-card-border text-fg-base opacity-75 font-mono font-bold text-xs uppercase text-center rounded-xl">
+                          ⏳ Waiting for {unreadyHumanPlayers[0].name} to Ready...
+                        </div>
+                      );
+                    }
+                    return (
+                      <button
+                        onClick={() => { sound.playVictory(); startGame(); }}
+                        className="w-full py-4 px-4 bg-arcade-emerald text-black font-black text-base uppercase tracking-wider rounded-2xl border-2 border-fg-base arcade-shadow flex items-center justify-center gap-2 hover:brightness-105 active:scale-95 transition-all cursor-pointer glow-emerald"
+                      >
+                        <Play size={18} fill="currentColor" />
+                        <span>START GAME 🚀</span>
+                      </button>
+                    );
+                  })()
+                ) : (
+                  <button
+                    onClick={handleToggleReady}
+                    disabled={isReadying || (!isMyBoardFull && !myPlayer?.ready)}
+                    className={`w-full py-4 px-4 font-black text-sm uppercase tracking-wider rounded-2xl arcade-shadow flex items-center justify-center gap-2 active:scale-95 transition-all cursor-pointer ${
+                      myPlayer?.ready
+                        ? 'bg-red-600 text-white border-2 border-fg-base hover:bg-red-700'
+                        : isMyBoardFull
+                        ? 'bg-emerald-500 text-white border-2 border-fg-base hover:bg-emerald-600 glow-emerald'
+                        : 'bg-panel text-fg-base border-2 border-fg-base opacity-40 cursor-not-allowed'
+                    }`}
+                  >
+                    {myPlayer?.ready ? <X size={16} /> : <CheckCircle2 size={16} />}
+                    <span>
+                      {isReadying
+                        ? 'Updating...'
+                        : myPlayer?.ready
+                        ? 'CANCEL READY ✕'
+                        : isMyBoardFull
+                        ? 'READY UP ✅'
+                        : `Fill Board First (${filledCount}/25)`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
 
       </main>
-
-      {/* Floating Chat Button (Bottom-Right, safe from action buttons) */}
-      <button
-        onClick={() => { sound.playPop(); setIsChatOpen(true); }}
-        className="fixed bottom-4 right-4 z-40 w-11 h-11 rounded-xl bg-panel border-2 border-fg-base arcade-shadow flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base"
-        title="Open Chat"
-        aria-label="Open Chat"
-      >
-        <MessageSquare size={18} className="text-arcade-amber" />
-        {unreadCount > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-arcade-crimson text-white font-mono font-bold text-[10px] flex items-center justify-center animate-bounce">
-            {unreadCount}
-          </span>
-        )}
-      </button>
 
       {/* In-Lobby Chat Drawer / Modal */}
       <AnimatePresence>
