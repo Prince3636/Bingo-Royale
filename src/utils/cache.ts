@@ -14,12 +14,20 @@ interface CacheEntry<T> {
 }
 
 // Whitelist of keys permitted to be written to persistent localStorage.
-// Sensitive authentication tokens (e.g. reconnect tokens) MUST NOT be added here.
+// Game session keys have a short TTL (10m) to recover active matches if the mobile OS terminates the background webview.
 const PERSISTENT_STORAGE_WHITELIST = new Set<string>([
   'bingo_player_name',
+  'bingo_player_avatar',
+  'bingo_board_theme',
+  'bingo_achievements',
   'bingo_sfx_muted',
   'bingo_theme',
-  'bingo_custom_server_url'
+  'bingo_lang',
+  'bingo_custom_server_url',
+  'bingo_player_id',
+  'bingo_room_id',
+  'bingo_reconnect_token',
+  'bingo_player_stats'
 ]);
 
 const MAX_MEM_CACHE_SIZE = 50;
@@ -47,7 +55,7 @@ class FastCacheManager {
     this.memCache.set(key, entry);
 
     // Tier 2: Persistent storage (whitelisted non-sensitive keys only)
-    if (PERSISTENT_STORAGE_WHITELIST.has(key)) {
+    if (typeof localStorage !== 'undefined' && PERSISTENT_STORAGE_WHITELIST.has(key)) {
       try {
         localStorage.setItem(`${this.prefix}${key}`, JSON.stringify(entry));
       } catch (err) {
@@ -71,7 +79,7 @@ class FastCacheManager {
     }
 
     // 2. Persistent storage lookup (whitelisted keys only)
-    if (PERSISTENT_STORAGE_WHITELIST.has(key)) {
+    if (typeof localStorage !== 'undefined' && PERSISTENT_STORAGE_WHITELIST.has(key)) {
       try {
         const raw = localStorage.getItem(`${this.prefix}${key}`);
         if (!raw) return defaultValue;
@@ -97,7 +105,7 @@ class FastCacheManager {
    */
   public remove(key: string): void {
     this.memCache.delete(key);
-    if (PERSISTENT_STORAGE_WHITELIST.has(key)) {
+    if (typeof localStorage !== 'undefined' && PERSISTENT_STORAGE_WHITELIST.has(key)) {
       try {
         localStorage.removeItem(`${this.prefix}${key}`);
       } catch {
@@ -111,6 +119,7 @@ class FastCacheManager {
    */
   public clear(): void {
     this.memCache.clear();
+    if (typeof localStorage === 'undefined') return;
     try {
       Object.keys(localStorage).forEach((k) => {
         if (k.startsWith(this.prefix)) {

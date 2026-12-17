@@ -152,6 +152,32 @@ class SoundManager {
       // Silent fail
     }
   }
+
+  // Tactile countdown tick for the final seconds of a turn
+  public playTick(urgent: boolean = false) {
+    triggerHaptic(urgent ? 'medium' : 'light');
+    if (this.isMuted) return;
+    try {
+      this.initContext();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = urgent ? 'square' : 'sine';
+      osc.frequency.setValueAtTime(urgent ? 1046.5 : 880, now);
+      gain.gain.setValueAtTime(urgent ? 0.08 : 0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (urgent ? 0.06 : 0.04));
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      osc.start(now);
+      osc.stop(now + 0.07);
+    } catch {
+      // Silent fail
+    }
+  }
 }
 
 export const sound = new SoundManager();
