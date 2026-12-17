@@ -32,7 +32,8 @@ function seoInjectionPlugin(siteUrl: string): Plugin {
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
-  const siteUrl = env.VITE_SITE_URL || 'https://bingo-royale.onrender.com';
+  const vercelProdHost = (env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL || '').trim();
+  const siteUrl = env.VITE_SITE_URL || (vercelProdHost ? `https://${vercelProdHost}` : 'https://bingo-royale-bay.vercel.app');
 
   return {
     plugins: [react(), tailwindcss(), seoInjectionPlugin(siteUrl)],

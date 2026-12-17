@@ -27,7 +27,7 @@ export const LobbyPage: React.FC = () => {
 
   const publicSiteUrl =
     (import.meta.env.VITE_SITE_URL as string | undefined)?.trim().replace(/\/+$/, '') ||
-    (isNative ? 'https://bingo-royale.onrender.com' : (typeof window !== 'undefined' ? window.location.origin : 'https://bingo-royale.onrender.com'));
+    (isNative ? 'https://bingo-royale-bay.vercel.app' : (typeof window !== 'undefined' ? window.location.origin : 'https://bingo-royale-bay.vercel.app'));
 
   const { isDark, toggleTheme } = useTheme();
   const [isMuted, setIsMuted] = useState(() => sound.getMuted());

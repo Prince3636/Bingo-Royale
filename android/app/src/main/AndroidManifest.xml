@@ -26,14 +26,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Deep link / App Links for ?room=CODE invite URLs (replace host with live domain) -->
+            <!-- Deep link / App Links for ?room=CODE invite URLs -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="REPLACE_WITH_YOUR_DOMAIN.com"
+                    android:host="bingo-royale-bay.vercel.app"
                     android:pathPrefix="/" />
             </intent-filter>
 
