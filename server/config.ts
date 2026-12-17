@@ -4,20 +4,22 @@ dotenv.config();
 const isProduction = process.env.NODE_ENV === 'production';
 const rawClientUrl = process.env.CLIENT_URL?.trim() || '';
 
-// In production, warn if CLIENT_URL is wildcard or missing
+// In production, disallow wildcard '*' CORS and require explicit origin(s)
 if (isProduction && (!rawClientUrl || rawClientUrl === '*')) {
   console.warn(
-    '[SECURITY WARNING] Running in production with CLIENT_URL="*" or empty! Set CLIENT_URL to your explicit frontend domain (e.g., https://your-app.vercel.app).'
+    '[SECURITY WARNING] Running in production with CLIENT_URL="*" or empty! Wildcard CORS is disabled in production; set CLIENT_URL to your explicit frontend domain (e.g., https://your-app.vercel.app).'
   );
 }
+
+const strictProdClientUrl = rawClientUrl === '*' ? '' : rawClientUrl;
 
 export const config = {
   NODE_ENV: process.env.NODE_ENV || 'development',
   isProduction,
   PORT: parseInt(process.env.PORT || '3000', 10),
   
-  // Explicit CORS client URL(s) - comma separated
-  CLIENT_URL: rawClientUrl || (isProduction ? '' : '*'),
+  // Explicit CORS client URL(s) - comma separated (no wildcard in production)
+  CLIENT_URL: isProduction ? strictProdClientUrl : (rawClientUrl || '*'),
   
   // Redis URL for horizontal multi-instance scaling
   REDIS_URL: process.env.REDIS_URL?.trim() || '',

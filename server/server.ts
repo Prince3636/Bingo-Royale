@@ -3,6 +3,7 @@ import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import cors from 'cors';
 import helmet from 'helmet';
+import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { setupSocketHandlers, closeRedisConnections, roomManagerInstance } from './sockets/index';
@@ -100,21 +101,9 @@ async function startServer() {
 
   const roomManager = await setupSocketHandlers(io);
 
-  // Health check endpoint (Liveness)
-  app.get('/health', async (req, res) => {
-    try {
-      const activeRooms = await roomManager.getActiveRoomCount();
-      res.status(200).json({
-        status: 'ok',
-        uptimeSeconds: Math.floor(process.uptime()),
-        timestamp: new Date().toISOString(),
-        activeRooms,
-        connectedSockets: io.engine.clientsCount,
-        environment: config.NODE_ENV
-      });
-    } catch {
-      res.status(500).json({ status: 'error', message: 'Healthcheck failed' });
-    }
+  // Lightweight health check endpoint for UptimeRobot / load balancers (no heavy work)
+  app.get('/health', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
   });
 
   // Readiness check endpoint (Readiness)
@@ -155,7 +144,55 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+
+    // Dynamic origin-aware SEO & AI crawler files when no fixed VITE_SITE_URL was baked in
+    const resolveRequestOrigin = (req: express.Request): string => {
+      if (process.env.VITE_SITE_URL) {
+        return process.env.VITE_SITE_URL.replace(/\/+$/, '');
+      }
+      const protoHeader = req.headers['x-forwarded-proto'];
+      const proto = typeof protoHeader === 'string' ? protoHeader.split(',')[0].trim() : req.protocol;
+      const host = req.get('host');
+      if (host && !host.includes('localhost') && !host.includes('127.0.0.1')) {
+        return `${proto}://${host}`;
+      }
+      return 'https://bingo-royale.onrender.com';
+    };
+
+    const seoTextFiles: Record<string, string> = {
+      '/robots.txt': 'text/plain; charset=utf-8',
+      '/sitemap.xml': 'application/xml; charset=utf-8',
+      '/llms.txt': 'text/plain; charset=utf-8',
+      '/llms-full.txt': 'text/plain; charset=utf-8',
+    };
+
+    Object.entries(seoTextFiles).forEach(([routePath, contentType]) => {
+      app.get(routePath, (req, res, next) => {
+        const filePath = path.join(distPath, routePath.slice(1));
+        if (!fs.existsSync(filePath)) return next();
+        const origin = resolveRequestOrigin(req);
+        const body = fs
+          .readFileSync(filePath, 'utf-8')
+          .replace(/__SITE_URL__/g, origin)
+          .replace(/https:\/\/bingo-royale\.onrender\.com/g, origin);
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.send(body);
+      });
+    });
+
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'public, max-age=300');
+          }
+        },
+      })
+    );
+
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });

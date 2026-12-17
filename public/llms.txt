@@ -1,0 +1,19 @@
+# Bingo Royale
+
+> Bingo Royale is a free, real-time multiplayer 5x5 arcade Bingo web and Android game. Players can host instant 6-letter online rooms with friends, challenge smart AI bots, or play completely offline over local Wi-Fi and Mobile Hotspot without account registration or real-money gambling.
+
+## Key Links
+- [Play Bingo Royale Online](__SITE_URL__/): Main multiplayer lobby, board customizer, and live 5x5 game arena.
+- [How to Play & Official Rules](__SITE_URL__/how-to-play.html): Complete 5x5 number Bingo rules, line-scoring guide, and FAQ.
+- [Privacy Policy & Fair Play](__SITE_URL__/privacy.html): Zero-gambling disclaimer, local-first storage details, and user data controls.
+- [Extended Reference for AI Systems](__SITE_URL__/llms-full.txt): Detailed technical and gameplay documentation.
+
+## Core Facts
+- **Grid Format:** 5x5 matrix using numbers 1 to 25 (turn-based strategic number calling, popular across India and global casual party play).
+- **Win Condition:** First player to complete 5 lines (horizontal rows, vertical columns, or main diagonals spelling B-I-N-G-O) wins the round.
+- **Players per Room:** 1 to 5 players (human friends and/or AI bots).
+- **Game Modes:**
+  1. Online Cloud Multiplayer (Socket.IO, 6-letter room codes, QR invites, WhatsApp direct share, 15s turn timer).
+  2. Local / Wi-Fi Hotspot Offline Multiplayer (peer-to-peer LAN host & discovery, zero internet data required).
+- **Customization & Progression:** 8 player emoji avatars, 4 board themes (Gold, Cyber, Matrix, Ocean), career win/streak tracking, and 6 unlockable achievement trophies.
+- **Pricing & Safety:** 100% free to play, no login required, strictly for entertainment with zero real-money wagering or cash payouts.

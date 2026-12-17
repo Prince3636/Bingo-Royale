@@ -18,4 +18,5 @@ android/captures/
 *.aab
 *.jks
 *.keystore
+keystore.properties
 local.properties

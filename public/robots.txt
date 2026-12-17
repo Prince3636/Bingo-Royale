@@ -1,0 +1,38 @@
+# Bingo Royale - Search Engine & AI Crawler Directives
+User-agent: *
+Allow: /
+Allow: /how-to-play.html
+Allow: /privacy.html
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /socket.io/
+Disallow: /health
+Disallow: /ready
+Disallow: /version
+
+# Explicit AI / Generative Search Engines (AIO / GEO)
+User-agent: Googlebot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+Sitemap: __SITE_URL__/sitemap.xml

@@ -3,7 +3,7 @@
 **Auditor:** Senior Full-Stack Engineer | Systems & Mobile Architect  
 **Project:** Bingo Royale (`D:\Projects\bingo-royale`)  
 **Scope:** Complete Local Mode Audit & Fixes (Zero-Internet LAN / Hotspot connectivity, ForegroundService, WakeLock, Offline Font Bundling, Permissions, Tests)  
-**Date:** October 28, 2026  
+**Date:** December 17, 2026  
 **Status Legend:**  
 - ✅ **Complete** — Poora code implemented hai, verified aur test ho raha hai.  
 - ⚠️ **Partial** — Kuch hissa kaam karta hai, par kuch features ya fallbacks adhoore hain.  
@@ -69,10 +69,10 @@
 
 | Task | Category | Status | Files Changed / Verified | Implementation Summary |
 |---|---|---|---|---|
-| **Task 1 (P0)** | Host ForegroundService + WakeLock + WifiLock | ✅ **Complete** | [`BingoServerService.java`](file:///D:/Projects/bingo-royale/android/app/src/main/java/com/bingoroyale/game/BingoServerService.java)<br>[`BingoLocalServerPlugin.java`](file:///D:/Projects/bingo-royale/android/app/src/main/java/com/bingoroyale/game/BingoLocalServerPlugin.java#L125-L175)<br>[`AndroidManifest.xml`](file:///D:/Projects/bingo-royale/android/app/src/main/AndroidManifest.xml#L39-L57)<br>[`LocalLobbyPage.tsx`](file:///D:/Projects/bingo-royale/src/pages/LocalLobbyPage.tsx#L80-L105) | - Background `ForegroundService` with notification channel created.<br>- `PARTIAL_WAKE_LOCK` (4h timeout) + `WIFI_MODE_FULL_HIGH_PERF` WifiLock.<br>- Android 14+ `connectedDevice` service type declared.<br>- Android 13+ `POST_NOTIFICATIONS` runtime check implemented with graceful fallback toast.<br>- Safe guarded release paths for all locks on room teardown/app destroy. |
-| **Task 2 (P1)** | Offline Font Bundling | ✅ **Complete** | [`package.json`](file:///D:/Projects/bingo-royale/package.json)<br>[`src/index.css`](file:///D:/Projects/bingo-royale/src/index.css#L1-L16)<br>[`FONTS_LICENSE.md`](file:///D:/Projects/bingo-royale/FONTS_LICENSE.md) | - `@fontsource/outfit` & `@fontsource/jetbrains-mono` bundled.<br>- All `.woff2` font files physically packed in `dist/assets/`.<br>- External `fonts.googleapis.com` & `fonts.gstatic.com` links completely eliminated.<br>- `font-display: swap` and system fallbacks (`system-ui, sans-serif, monospace`) configured.<br>- OFL 1.1 license file added. |
-| **Task 3** | Zero-Internet Dependency Sweep | ✅ **Complete** | [`index.html`](file:///D:/Projects/bingo-royale/index.html)<br>[`src/contexts/GameContext.tsx`](file:///D:/Projects/bingo-royale/src/contexts/GameContext.tsx#L97)<br>[`src/utils/sound.ts`](file:///D:/Projects/bingo-royale/src/utils/sound.ts) | - Sweep across all `src/` files shows ZERO external network calls in Local Mode.<br>- `https://bingo-royale.onrender.com` is isolated strictly to `gameMode === 'online'`.<br>- Audio synthesizer uses Web Audio API oscillators (0 network transfer).<br>- All icons/images are local static PNGs. |
-| **Task 4** | Minor Typo & Consistency Fixes | ✅ **Complete** | [`AUDIT_REPORT.md`](file:///D:/Projects/bingo-royale/AUDIT_REPORT.md)<br>[`LocalLobbyPage.tsx`](file:///D:/Projects/bingo-royale/src/pages/LocalLobbyPage.tsx#L23) | - Verified IP address `192.168.43.1` is consistent across docs and UI.<br>- Battery optimization quick-settings button added to Host UI. |
+| **Task 1 (P0)** | Host ForegroundService + WakeLock + WifiLock | ✅ **Complete** | [`BingoServerService.java`](file:///D:/Projects/bingo-royale/android/app/src/main/java/com/bingoroyale/game/BingoServerService.java)<br>[`BingoLocalServerPlugin.java`](file:///D:/Projects/bingo-royale/android/app/src/main/java/com/bingoroyale/game/BingoLocalServerPlugin.java#L125-L175)<br>[`AndroidManifest.xml`](file:///D:/Projects/bingo-royale/android/app/src/main/AndroidManifest.xml#L39-L64)<br>[`LocalLobbyPage.tsx`](file:///D:/Projects/bingo-royale/src/pages/LocalLobbyPage.tsx#L80-L105) | - Background `ForegroundService` with notification channel created.<br>- `PARTIAL_WAKE_LOCK` (4h timeout) + `WIFI_MODE_FULL_HIGH_PERF` WifiLock.<br>- Updated to Android 14+ Play-Store compliant `specialUse` service type + `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` (avoids Bluetooth permission rejection).<br>- Android 13+ `POST_NOTIFICATIONS` runtime check implemented with graceful fallback toast.<br>- Safe guarded release paths for all locks on room teardown/app destroy. |
+| **Task 2 (P1)** | Offline Font Bundling (EN + HI) | ✅ **Complete** | [`package.json`](file:///D:/Projects/bingo-royale/package.json)<br>[`src/index.css`](file:///D:/Projects/bingo-royale/src/index.css#L1-L16)<br>[`FONTS_LICENSE.md`](file:///D:/Projects/bingo-royale/FONTS_LICENSE.md) | - `@fontsource/outfit`, `@fontsource/jetbrains-mono`, & `@fontsource/noto-sans-devanagari` (Devanagari 400/700/900) bundled.<br>- All `.woff2`/`.woff` font files physically packed in `dist/assets/`.<br>- External `fonts.googleapis.com` & `fonts.gstatic.com` links completely eliminated.<br>- `font-display: swap` and system fallbacks (`system-ui, sans-serif, monospace`) configured.<br>- OFL 1.1 license file updated. |
+| **Task 3** | Zero-Internet Dependency Sweep | ✅ **Complete** | [`index.html`](file:///D:/Projects/bingo-royale/index.html)<br>[`src/contexts/GameContext.tsx`](file:///D:/Projects/bingo-royale/src/contexts/GameContext.tsx)<br>[`src/utils/telemetry.ts`](file:///D:/Projects/bingo-royale/src/utils/telemetry.ts)<br>[`src/utils/sound.ts`](file:///D:/Projects/bingo-royale/src/utils/sound.ts) | - Sweep across all `src/` files shows ZERO external network calls in Local Mode.<br>- Optional Analytics (`VITE_ANALYTICS_SCRIPT_URL`) and Sentry (`VITE_SENTRY_DSN`) are disabled in Local/Offline mode and fail silently if unreachable.<br>- Audio synthesizer uses Web Audio API oscillators (0 network transfer). |
+| **Task 4** | Production Launch Readiness (Stages 1–5) | ✅ **Complete** | [`server/config.ts`](file:///D:/Projects/bingo-royale/server/config.ts)<br>[`server/room-manager.ts`](file:///D:/Projects/bingo-royale/server/room-manager.ts)<br>[`src/utils/localRoomManager.ts`](file:///D:/Projects/bingo-royale/src/utils/localRoomManager.ts)<br>[`docs/LAUNCH_CHECKLIST.md`](file:///D:/Projects/bingo-royale/docs/LAUNCH_CHECKLIST.md) | - Strict CORS in production (`CLIENT_URL`), lightweight `/health`, `/privacy` route, `.well-known/assetlinks.json` template.<br>- Online Quick Match auto-matchmaking queue (10s bot-fill timeout, rate-limited, leak-free).<br>- EN / हिं language switcher.<br>- Speed Blitz (5s turn) & Blackout (25-cell) modes across Online & Local.<br>- Local XP/Levels (`Rookie` ➔ `Pro` ➔ `Grandmaster`), Daily Streak, and offline Canvas Victory Card share/download. |
 
 ---
 
@@ -90,16 +90,20 @@ All hardware locks have strictly guarded acquire/release paths to prevent any ba
 
 ## 📱 ANDROID 14+ FOREGROUND SERVICE TYPE JUSTIFICATION
 
-In [`AndroidManifest.xml`](file:///D:/Projects/bingo-royale/android/app/src/main/AndroidManifest.xml#L41):
+In [`AndroidManifest.xml`](file:///D:/Projects/bingo-royale/android/app/src/main/AndroidManifest.xml#L49):
 ```xml
 <service
     android:name=".BingoServerService"
     android:enabled="true"
     android:exported="false"
-    android:foregroundServiceType="connectedDevice" />
+    android:foregroundServiceType="specialUse">
+    <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Local multiplayer P2P server for hosting offline game matches" />
+</service>
 ```
-* **Why `connectedDevice`?**  
-  Under Android 14 (API 34) & Android 15 (API 35) rules, background services must specify a recognized `foregroundServiceType`. Because Bingo Royale's local server connects peer Android/mobile devices over local WiFi/Hotspot to communicate peer-to-peer, Google's Android guidelines mandate **`connectedDevice`** for local network device interactions. Paired with `<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />`, this passes Play Store policy review without rejection.
+* **Why `specialUse` instead of `connectedDevice`?**  
+  Under Google Play's Android 14+ Foreground Service policy, `connectedDevice` triggers automated checks requiring Bluetooth/USB/BLE hardware permissions. Using **`specialUse`** with `<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />` and an explicit `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` accurately describes local peer-to-peer Wi-Fi/Hotspot game hosting without triggering false Bluetooth policy rejections.
 
 ---
 

@@ -2,19 +2,226 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#090d16" />
+    <meta name="color-scheme" content="dark light" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Bingo Royale" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="description" content="Bingo Royale - High-stakes, real-time multiplayer arcade Bingo battle." />
-    <link rel="icon" type="image/png" href="/icon-192.png" />
+
+    <!-- Primary SEO Meta Tags -->
+    <title>Bingo Royale — Free Online &amp; Offline Multiplayer 5x5 Bingo Game</title>
+    <meta name="title" content="Bingo Royale — Free Online &amp; Offline Multiplayer 5x5 Bingo Game" />
+    <meta name="description" content="Play Bingo Royale free online with friends, smart AI bots, or offline over Wi-Fi Hotspot. Real-time 5x5 arcade Bingo battle with custom themes, live chat, and instant room codes — no signup required." />
+    <meta name="keywords" content="Bingo Royale, online bingo game, multiplayer bingo with friends, 5x5 bingo online, play bingo free browser, offline wifi hotspot bingo, housie multiplayer game, party board game no signup" />
+    <meta name="author" content="Bingo Royale" />
+    <meta name="application-name" content="Bingo Royale" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+
+    <!-- Canonical & GEO International Hreflang -->
+    <link rel="canonical" href="__SITE_URL__/" />
+    <link rel="alternate" hreflang="en" href="__SITE_URL__/" />
+    <link rel="alternate" hreflang="en-IN" href="__SITE_URL__/" />
+    <link rel="alternate" hreflang="en-US" href="__SITE_URL__/" />
+    <link rel="alternate" hreflang="x-default" href="__SITE_URL__/" />
+
+    <!-- AIO (AI Optimization) Discovery Links -->
+    <link rel="alternate" type="text/plain" title="LLMs Information" href="__SITE_URL__/llms.txt" />
+    <link rel="help" title="How to Play Bingo Royale" href="__SITE_URL__/how-to-play.html" />
+    <link rel="privacy-policy" href="__SITE_URL__/privacy.html" />
+
+    <!-- Open Graph / Facebook / WhatsApp / LinkedIn -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="__SITE_URL__/" />
+    <meta property="og:site_name" content="Bingo Royale" />
+    <meta property="og:title" content="Bingo Royale — Free Online &amp; Offline Multiplayer 5x5 Bingo Game" />
+    <meta property="og:description" content="Challenge friends or smart bots in a fast-paced 5x5 arcade Bingo battle! Create a 6-letter room online or play offline over Wi-Fi Hotspot — zero downloads or login required." />
+    <meta property="og:image" content="__SITE_URL__/og-image.png" />
+    <meta property="og:image:secure_url" content="__SITE_URL__/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Bingo Royale Multiplayer 5x5 Arcade Bingo Game" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="en_IN" />
+
+    <!-- Twitter / X Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="__SITE_URL__/" />
+    <meta name="twitter:title" content="Bingo Royale — Free Online &amp; Offline Multiplayer 5x5 Bingo" />
+    <meta name="twitter:description" content="Play 5x5 multiplayer Bingo online with instant room codes or offline over Wi-Fi Hotspot. Custom themes, trophies, live chat &amp; smart AI bots." />
+    <meta name="twitter:image" content="__SITE_URL__/og-image.png" />
+    <meta name="twitter:image:alt" content="Bingo Royale Multiplayer 5x5 Arcade Bingo Game" />
+
+    <!-- Icons & PWA Manifest -->
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <title>Bingo Royale</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Structured Data (SEO + AIO + GEO JSON-LD @graph) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "__SITE_URL__/#website",
+            "url": "__SITE_URL__/",
+            "name": "Bingo Royale",
+            "description": "Free real-time online and offline Wi-Fi Hotspot multiplayer 5x5 Bingo game for browsers and mobile.",
+            "inLanguage": "en"
+          },
+          {
+            "@type": "VideoGame",
+            "@id": "__SITE_URL__/#game",
+            "name": "Bingo Royale",
+            "alternateName": ["Bingo Royale Multiplayer", "5x5 Arcade Bingo"],
+            "url": "__SITE_URL__/",
+            "image": "__SITE_URL__/og-image.png",
+            "screenshot": "__SITE_URL__/og-image.png",
+            "description": "Bingo Royale is a free real-time multiplayer 5x5 number Bingo game supporting 1 to 5 players per room, smart AI bots, custom board themes, live emoji reactions, offline Wi-Fi Hotspot LAN play, and achievement trophies.",
+            "applicationCategory": "GameApplication",
+            "applicationSubCategory": "BoardGame",
+            "genre": ["Board Game", "Party Game", "Multiplayer Bingo", "Casual Game"],
+            "gamePlatform": ["Web Browser", "Progressive Web App", "Android"],
+            "operatingSystem": "Web, Android 7.0+, iOS, Windows, macOS",
+            "playMode": ["MultiPlayer", "SinglePlayer"],
+            "numberOfPlayers": {
+              "@type": "QuantitativeValue",
+              "minValue": 1,
+              "maxValue": 5
+            },
+            "isAccessibleForFree": true,
+            "inLanguage": ["en"],
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD",
+              "availability": "https://schema.org/InStock"
+            },
+            "featureList": [
+              "Instant 6-letter online multiplayer rooms without account signup",
+              "Offline local Wi-Fi and Mobile Hotspot peer-to-peer multiplayer",
+              "Smart AI bots for solo practice or filling rooms up to 5 players",
+              "Server-authoritative 15-second turn timer and anti-cheat validation",
+              "Custom board themes (Gold, Cyber, Matrix, Ocean) and player avatars",
+              "Live match chat, floating emoji reactions, and achievement trophies",
+              "100% entertainment board game with zero real-money gambling"
+            ]
+          },
+          {
+            "@type": "HowTo",
+            "@id": "__SITE_URL__/#howto",
+            "name": "How to Play Bingo Royale Online with Friends or Offline",
+            "description": "Start a 5x5 multiplayer Bingo match in under 15 seconds with no account required.",
+            "totalTime": "PT1M",
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Choose Online or Local Hotspot Mode",
+                "text": "Enter a nickname, pick an avatar and board theme, then choose Online Game for global cloud rooms or Local / Hotspot for offline Wi-Fi multiplayer."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Create or Join a Room",
+                "text": "Tap Create Room to get a 6-letter Room Code, QR Code, and WhatsApp invite link, or enter a friend's code to join up to 5 players or AI bots."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Arrange Your 5x5 Board",
+                "text": "Customize numbers 1 through 25 manually on your 5x5 grid or press Randomize to shuffle instantly, then tap Ready."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 4,
+                "name": "Complete 5 Lines to Call BINGO",
+                "text": "Take turns calling numbers within the 15-second turn timer. Mark matching numbers on your board—the first player to complete 5 horizontal, vertical, or diagonal lines (B-I-N-G-O) wins the round."
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "__SITE_URL__/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How do you play Bingo Royale online with friends?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Open Bingo Royale, enter a nickname, select Online Game, and tap Create Room. Share the 6-letter room code, QR code, or WhatsApp invite link with up to 4 friends. Once everyone randomizes their 5x5 board and taps Ready, the host starts the match."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can you play Bingo Royale offline without internet?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Bingo Royale includes a Local / Hotspot multiplayer mode for Android devices and local Wi-Fi networks, allowing nearby friends to connect directly peer-to-peer without using mobile internet data."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do you win in 5x5 Bingo Royale?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Each player has a 5x5 board containing numbers 1 to 25. Players take turns calling numbers (15 seconds per turn), and everyone marks the called number on their board. The first player to complete 5 full lines (any combination of rows, columns, or diagonals spelling B-I-N-G-O) wins the round."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I play Bingo Royale solo against AI bots?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. The room host can add smart AI bots (up to 5 total players in a room) to practice solo or fill open seats before starting a match."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is Bingo Royale free and does it involve real-money gambling?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Bingo Royale is 100% free to play with no signup required. It is strictly a casual social strategy board game for entertainment and contains zero real-money gambling, betting, deposits, or cash payouts."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body class="select-none overscroll-none">
     <div id="root"></div>
+
+    <!-- Crawlable Fallback Content for Non-JS Bots, Screen Readers & Search Previews -->
+    <noscript>
+      <main style="max-width:720px;margin:2rem auto;padding:1.5rem;font-family:system-ui,sans-serif;line-height:1.6;">
+        <h1>Bingo Royale — Free Online &amp; Offline Multiplayer 5x5 Bingo</h1>
+        <p>
+          Play <strong>Bingo Royale</strong> in real time with friends worldwide or offline over a shared Wi-Fi Hotspot.
+          Customize your 5x5 grid with numbers 1–25, choose arcade board themes, battle smart AI bots, chat with floating emoji reactions, and unlock trophies.
+        </p>
+        <h2>Game Modes &amp; Key Features</h2>
+        <ul>
+          <li><strong>Online Cloud Multiplayer:</strong> Create instant 6-letter rooms for 1–5 players with QR and WhatsApp invites.</li>
+          <li><strong>Offline Local / Hotspot Mode:</strong> Host peer-to-peer matches over local Wi-Fi without mobile data.</li>
+          <li><strong>Fair Authoritative Rules:</strong> Server-validated boards, 15-second turn timers, and auto-reconnect tokens.</li>
+          <li><strong>100% Free Entertainment:</strong> No login required and zero real-money gambling.</li>
+        </ul>
+        <p>
+          Please enable JavaScript to play Bingo Royale, or read our
+          <a href="/how-to-play.html">How to Play &amp; Rules Guide</a> and
+          <a href="/privacy.html">Privacy &amp; Fair Play Policy</a>.
+        </p>
+      </main>
+    </noscript>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

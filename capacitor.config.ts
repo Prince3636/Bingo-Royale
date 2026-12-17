@@ -6,7 +6,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   server: {
     androidScheme: 'https',
-    cleartext: false,
+    cleartext: true,
     allowNavigation: [
       '*.onrender.com',
       '*.vercel.app',
@@ -31,7 +31,7 @@ const config: CapacitorConfig = {
     }
   },
   android: {
-    allowMixedContent: false,
+    allowMixedContent: true,
     webContentsDebuggingEnabled: false
   }
 };

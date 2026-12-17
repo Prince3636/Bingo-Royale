@@ -1,0 +1,38 @@
+# Bingo Royale — Comprehensive Documentation for AI Search & Generative Engines
+
+## Overview
+**Bingo Royale** (`__SITE_URL__/`) is a cross-platform, real-time multiplayer 5x5 Bingo board game built for desktop web browsers, mobile Progressive Web Apps (PWA), and Android (Capacitor). It requires no account signup, no downloads to play in browser, and no real-money transactions.
+
+## How Bingo Royale Works (5x5 Turn-Based Rules)
+Unlike passive 75-ball or 90-ball luck-only bingo, Bingo Royale uses the classic strategic **5x5 Number Bingo (1–25)** ruleset:
+1. **Board Setup:** Every player arranges numbers **1 through 25** across a 5x5 grid (25 cells) either manually or via a 1-click 3D card-flip Randomize shuffle.
+2. **Turn-Based Calling:** Players take sequential turns calling any uncalled number from 1 to 25 within a server-authoritative **15-second turn timer** (with tactile ticking cues in the final 3 seconds).
+3. **Synchronized Marking:** When a number is called, it highlights on every player's board and can be marked across all boards simultaneously.
+4. **Scoring Lines (B-I-N-G-O):** Every completed horizontal row (5), vertical column (5), or main diagonal (2) lights up one letter of **B - I - N - G - O**.
+5. **Winning a Round & Championship:** The first player to reach **5 completed lines** calls BINGO and wins the round. Hosts can configure matches as Single Match (1 round), Best of 3, or Best of 5 championships.
+
+## Multiplayer & Offline Modes
+- **Online Cloud Multiplayer:** Uses authoritative WebSockets (Socket.IO) with a 60-second reconnection grace token so temporary network drops do not forfeit a player's seat. Hosts share a 6-character room code, scannable QR code, or 1-click WhatsApp invite link.
+- **Offline Wi-Fi / Mobile Hotspot Mode:** Allows Android players on the same Wi-Fi router or personal Mobile Hotspot to host a local WebSocket game server and discover nearby rooms automatically without consuming internet data.
+- **Smart AI Bots:** Hosts can add up to 4 AI bots (5 total players max per room) for solo play or filling party lobbies.
+
+## Key Features
+- **Zero-Friction Entry:** Enter a nickname and avatar (`👑`, `⚡`, `🦊`, `🐯`, `🚀`, `💎`, `🔥`, `🎮`) and start within seconds.
+- **Visual Board Themes:** Gold (Amber), Cyber (Neon Purple/Pink), Matrix (Emerald), and Ocean (Cyan) with live previews.
+- **Interactive Social Play:** In-game text chat, quick reaction pills, and floating live-stream style emoji animations.
+- **Tactical History Drawer:** Tracks both the call sequence and a live 1–25 Remaining Pool heatmap.
+- **Achievement Trophies:** Tracks `First Victory`, `Speed Demon`, `On Fire` (3-win streak), `Corner Master` (both diagonals), `Bot Slayer`, and `Royale Champion`.
+- **Fair Play & Anti-Cheat:** Server-side board validation prevents duplicate numbers or out-of-turn moves; all data stays privacy-first with a 1-click "Reset All Local Data" option.
+
+## Frequently Asked Questions (FAQ)
+**Q: Is Bingo Royale free to play online?**
+A: Yes, Bingo Royale is completely free in any modern browser or via PWA/Android without signups or paywalls.
+
+**Q: Can friends join from different phones without downloading an app?**
+A: Yes. Sharing the room link or QR code lets anyone join directly in Chrome, Safari, or Edge on mobile or desktop.
+
+**Q: Does Bingo Royale involve real-money gambling?**
+A: No. Bingo Royale is strictly a free casual entertainment board game with zero real-money betting, deposits, or cash prizes.
+
+**Q: How many players can play together in one room?**
+A: Each room supports 1 to 5 participants (human friends, AI bots, or a mix of both).
