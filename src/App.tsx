@@ -1,7 +1,7 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { GameProvider, useGame } from './contexts/GameContext';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
-import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
+import { LanguageProvider } from './contexts/LanguageContext';
 import { Moon, Sun, Volume2, VolumeX, Server, X, AlertTriangle, Loader2 } from 'lucide-react';
 import { Toaster, toast } from 'react-hot-toast';
 import { sound } from './utils/sound';
@@ -31,7 +31,6 @@ function PageLoadingFallback() {
 
 export function QuickControls() {
   const { isDark, toggleTheme } = useTheme();
-  const { lang, toggleLang } = useLanguage();
   const { serverUrl, setCustomServerUrl, connectionStatus, gameState } = useGame();
   const [isMuted, setIsMuted] = useState(() => sound.getMuted());
   const [showSettings, setShowSettings] = useState(false);
@@ -75,18 +74,6 @@ export function QuickControls() {
             <Server size={17} />
           </button>
         )}
-
-        <button
-          onClick={() => {
-            sound.playPop();
-            toggleLang();
-          }}
-          className="h-9 sm:h-10 px-2.5 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center arcade-shadow-sm hover:scale-105 active:scale-95 transition-all font-mono font-black text-xs text-fg-base cursor-pointer"
-          title={lang === 'en' ? 'Switch to Hindi (हिंदी)' : 'Switch to English'}
-          aria-label="Toggle Language"
-        >
-          {lang === 'en' ? 'हिं' : 'EN'}
-        </button>
 
         <button
           onClick={handleToggleSound}

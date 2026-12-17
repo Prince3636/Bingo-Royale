@@ -134,7 +134,7 @@ export const LocalLobbyPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-bg-base p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] font-sans relative overflow-x-hidden select-none">
+    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-bg-base px-4 pb-6 pt-14 sm:pt-16 md:p-8 font-sans relative overflow-x-hidden select-none">
       {/* Background Ambient Glows */}
       <div className="absolute top-1/4 -left-20 w-72 h-72 bg-arcade-purple/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 -right-20 w-72 h-72 bg-arcade-amber/15 rounded-full blur-3xl pointer-events-none" />
@@ -143,10 +143,10 @@ export const LocalLobbyPage: React.FC = () => {
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35 }}
-        className="w-full max-w-[460px] bg-panel border-3 border-fg-base arcade-shadow-lg p-5 sm:p-7 relative z-10 rounded-2xl"
+        className="w-full max-w-[440px] md:max-w-xl bg-panel border-3 border-fg-base arcade-shadow-lg p-4 sm:p-6 relative z-10 rounded-2xl"
       >
         {/* Header with Back button */}
-        <div className="flex items-center justify-between pb-4 mb-4 border-b-2 border-card-border">
+        <div className="flex items-center justify-between pb-3.5 mb-3.5 border-b-2 border-card-border">
           <button
             type="button"
             onClick={handleBackToMode}
@@ -169,12 +169,9 @@ export const LocalLobbyPage: React.FC = () => {
 
         {/* HTTPS Web Security Notice */}
         {!isNative && typeof window !== 'undefined' && window.location.protocol === 'https:' && (
-          <div className="mb-4 p-2.5 rounded-xl bg-arcade-amber/15 border-2 border-arcade-amber/40 text-[11px] font-mono text-fg-base flex items-start gap-2">
+          <div className="mb-3.5 p-2.5 rounded-xl bg-arcade-amber/15 border-2 border-arcade-amber/40 text-[11px] font-mono text-fg-base flex items-center gap-2">
             <span className="text-sm shrink-0">💡</span>
-            <div>
-              <span className="font-bold uppercase text-arcade-amber block">Browser Notice:</span>
-              <span>Web browsers block local LAN connections on HTTPS websites due to mixed-content security. For offline local play, use the Android APK.</span>
-            </div>
+            <span>HTTPS blocks LAN sockets. Use the Android APK for offline play.</span>
           </div>
         )}
 

@@ -55,43 +55,42 @@ export const PrivacyPage: React.FC<PrivacyPageProps> = ({ onBack }) => {
           </button>
         </div>
 
-        <div className="space-y-5 text-sm leading-relaxed">
+        <div className="space-y-4 text-sm leading-relaxed">
           <div className="p-3.5 rounded-xl bg-amber-500/15 border-2 border-amber-500">
             <div className="font-black uppercase text-xs text-arcade-amber flex items-center gap-1.5 mb-1">
-              <Check size={14} /> Entertainment Only (Zero Gambling)
+              <Check size={14} /> Entertainment Only
             </div>
             <p className="text-xs sm:text-sm opacity-90">
-              Bingo Royale ek casual social board game hai sirf entertainment aur fun ke liye. Isme{' '}
-              <strong>koi real-money gambling, betting, cash deposit, ya cash prize nahi hai</strong>.
+              Bingo Royale is a free social board game with <strong>no real-money gambling, betting, or cash prizes</strong>.
             </p>
           </div>
 
           <section className="space-y-2">
             <h2 className="font-black uppercase text-base text-arcade-amber">
-              1. Kya Data Collect Hota Hai? (Data We Process)
+              1. Data We Process
             </h2>
-            <ul className="list-disc list-inside space-y-1.5 opacity-90">
+            <ul className="list-disc list-inside space-y-1.5 opacity-90 text-xs sm:text-sm">
               <li>
-                <strong>Player Name &amp; Avatar:</strong> Aapka chosen nickname aur avatar icon aapke device ke local storage me save hota hai aur active game room me baaki players ko dikhta hai.
+                <strong>Nickname &amp; Avatar:</strong> Stored locally on your device and shared only with players in your active room.
               </li>
               <li>
-                <strong>Room Activity:</strong> Online multiplayer ke dauran room codes, board moves, turn status, aur match chat temporarily server memory (RAM) me process hote hain. Match khatam hone ya room close hone par yeh clear ho jaata hai.
+                <strong>Room Activity:</strong> Room codes, board moves, and chat run in temporary server memory (RAM) and clear when the match ends.
               </li>
               <li>
-                <strong>Privacy-Friendly Analytics (Web Online Only):</strong> Agar enabled ho, to basic anonymous web traffic stats (page views, device type) bina cookies ya personal tracking ke collect ho sakte hain. <em>Local/Hotspot offline mode me koi analytics load nahi hota.</em>
+                <strong>Optional Web Analytics:</strong> Anonymous traffic counts on Online Web only (never loaded in Local/Hotspot mode).
               </li>
               <li>
-                <strong>No Personal Data (No PII):</strong> Hum aapka email, phone number, real location, contacts, ya payment info collect nahi karte.
+                <strong>No Personal Info:</strong> No email, phone number, contacts, location, or payment info collected.
               </li>
             </ul>
           </section>
 
           <section className="space-y-2">
             <h2 className="font-black uppercase text-base text-arcade-amber">
-              2. Local Storage &amp; Data Deletion
+              2. Local Storage &amp; Deletion
             </h2>
-            <p className="opacity-90">
-              Aapke stats, streak, XP, aur unlocked trophies aapke khud ke browser/phone storage me rehte hain. Aap jab chahein ek click me saara local data delete kar sakte hain:
+            <p className="opacity-90 text-xs sm:text-sm">
+              Stats, XP, streaks, and trophies stay on your device. You can erase all local data anytime:
             </p>
             {confirmReset ? (
               <div className="p-3 rounded-xl bg-red-500/10 border-2 border-red-500 space-y-2">

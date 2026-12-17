@@ -19,7 +19,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 const notifiedRoomSet = new Set<string>();
 
 export const LobbyPage: React.FC = () => {
-  const { lang, toggleLang, t } = useLanguage();
+  const { t } = useLanguage();
   const { 
     gameState, gameMode, messages, sendMessage, startGame, addBot, kickPlayer, 
     leaveRoom, socket, playerId, playerName, setBoard, setPlayerReady, setRounds, setGameVariant, showNotification, latencyMs 
@@ -222,7 +222,7 @@ export const LobbyPage: React.FC = () => {
   const shareWhatsApp = () => {
     sound.playPop();
     const inviteUrl = `${publicSiteUrl}/?room=${gameState.roomId}`;
-    const text = `🔥 Aaja Bingo Royale khelte hain! Room Code: ${gameState.roomId}\nDirect Link: ${inviteUrl}`;
+    const text = `Join my Bingo Royale room! Code: ${gameState.roomId}\nLink: ${inviteUrl}`;
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
     window.open(waUrl, '_blank');
   };
@@ -311,20 +311,8 @@ export const LobbyPage: React.FC = () => {
               )}
             </div>
 
-            {/* Action Controls (Lang + Sound + Theme + Exit) */}
+            {/* Action Controls (Sound + Theme + Exit) */}
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                onClick={() => {
-                  sound.playPop();
-                  toggleLang();
-                }}
-                className="h-8 px-2 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base font-mono font-black text-[11px] cursor-pointer"
-                title="Switch Language"
-                aria-label="Toggle Language"
-              >
-                {lang === 'en' ? 'हिं' : 'EN'}
-              </button>
-
               <button
                 onClick={() => {
                   const next = sound.toggleMute();
@@ -383,20 +371,8 @@ export const LobbyPage: React.FC = () => {
               )}
             </div>
 
-            {/* Action Controls (Lang + Sound + Theme + Exit) */}
+            {/* Action Controls (Sound + Theme + Exit) */}
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                onClick={() => {
-                  sound.playPop();
-                  toggleLang();
-                }}
-                className="h-8 px-2 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base font-mono font-black text-[11px] cursor-pointer"
-                title="Switch Language"
-                aria-label="Toggle Language"
-              >
-                {lang === 'en' ? 'हिं' : 'EN'}
-              </button>
-
               <button
                 onClick={() => {
                   const next = sound.toggleMute();

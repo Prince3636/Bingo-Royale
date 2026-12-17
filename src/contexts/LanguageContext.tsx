@@ -13,20 +13,6 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 const LANG_CACHE_KEY = 'bingo_lang';
 
 function detectDefaultLanguage(): AppLanguage {
-  const saved = fastCache.get<string>(LANG_CACHE_KEY);
-  if (saved === 'hi' || saved === 'en') {
-    return saved;
-  }
-  try {
-    if (typeof navigator !== 'undefined') {
-      const langs = [navigator.language, ...(navigator.languages || [])].filter(Boolean);
-      if (langs.some((l) => l.toLowerCase().startsWith('hi'))) {
-        return 'hi';
-      }
-    }
-  } catch {
-    // Fallback cleanly
-  }
   return 'en';
 }
 

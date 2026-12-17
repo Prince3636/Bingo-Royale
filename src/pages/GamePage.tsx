@@ -158,7 +158,7 @@ const BingoCell = React.memo(function BingoCell({
 export const GamePage: React.FC = () => {
   const { gameState, messages, sendMessage, markNumber, socket, playerId, leaveRoom, resetRoom, showNotification, latencyMs, boardTheme } = useGame();
   const { isDark, toggleTheme } = useTheme();
-  const { lang, toggleLang, t } = useLanguage();
+  const { t } = useLanguage();
   const [isMuted, setIsMuted] = useState(() => sound.getMuted());
   const [chatText, setChatText] = useState('');
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -477,15 +477,6 @@ export const GamePage: React.FC = () => {
             <History size={13} />
             <span className="hidden xs:inline">{t('drawnBtn')}</span>
             <span>{gameState.drawnNumbers.length}</span>
-          </button>
-
-          <button
-            onClick={() => { sound.playPop(); toggleLang(); }}
-            className="h-7 sm:h-8 px-2 rounded-lg bg-panel border-2 border-fg-base flex items-center justify-center hover:scale-105 active:scale-95 transition-all text-fg-base font-mono font-black text-[11px] cursor-pointer"
-            title="Switch Language"
-            aria-label="Toggle Language"
-          >
-            {lang === 'en' ? 'हिं' : 'EN'}
           </button>
 
           <button

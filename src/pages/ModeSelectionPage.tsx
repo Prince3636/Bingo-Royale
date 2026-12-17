@@ -78,7 +78,7 @@ export const ModeSelectionPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-bg-base p-4 sm:p-6 font-sans relative overflow-x-hidden select-none">
+    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-bg-base px-4 pb-6 pt-14 sm:pt-16 md:p-8 font-sans relative overflow-x-hidden select-none">
       {/* Background Decorative Ambient Gradients (Dynamic with Theme) */}
       <div className={`absolute top-1/4 -left-20 w-72 h-72 ${THEME_GLOWS[boardTheme]?.top || 'bg-arcade-amber/10'} rounded-full blur-3xl pointer-events-none transition-colors duration-500`} />
       <div className={`absolute bottom-1/4 -right-20 w-72 h-72 ${THEME_GLOWS[boardTheme]?.bottom || 'bg-arcade-purple/10'} rounded-full blur-3xl pointer-events-none transition-colors duration-500`} />
@@ -87,265 +87,286 @@ export const ModeSelectionPage: React.FC = () => {
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35 }}
-        className="w-full max-w-[460px] bg-panel border-3 border-fg-base arcade-shadow-lg p-5 sm:p-8 relative z-10 rounded-2xl"
+        className="w-full max-w-[420px] md:max-w-4xl bg-panel border-3 border-fg-base arcade-shadow-lg p-4 sm:p-5 md:p-7 relative z-10 rounded-2xl"
       >
         {/* Top Header & Branding */}
-        <div className="flex items-center gap-3.5 mb-6">
-          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-arcade-amber border-2 border-fg-base arcade-shadow-sm flex items-center justify-center shrink-0 text-black">
-            <Trophy className="w-6 h-6 sm:w-8 sm:h-8" />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-arcade-amber">
-              <Sparkles size={12} />
-              <span>{t('subtitle')}</span>
+        <div className="flex items-center justify-between gap-3 mb-4 md:mb-6 md:pb-4 md:border-b-2 md:border-card-border">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-arcade-amber border-2 border-fg-base arcade-shadow-sm flex items-center justify-center shrink-0 text-black">
+              <Trophy className="w-6 h-6 sm:w-7 sm:h-7" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight uppercase italic leading-none text-fg-base">
-              {t('appName')}
-            </h1>
+            <div>
+              <div className="flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-arcade-amber">
+                <Sparkles size={11} />
+                <span>{t('subtitle')}</span>
+              </div>
+              <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight uppercase italic leading-none text-fg-base">
+                {t('appName')}
+              </h1>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => { sound.playPop(); setIsAchievementsOpen(true); }}
+            className="hidden md:flex px-3 py-1.5 rounded-xl border-2 border-card-border bg-panel-subtle hover:border-arcade-amber text-xs font-mono font-bold items-center gap-1.5 transition-all cursor-pointer"
+          >
+            <Trophy size={14} className="text-arcade-amber" />
+            <span>{t('trophiesBtn')} ({unlockedAchievementsCount}/{achievements.length})</span>
+          </button>
         </div>
 
-        {/* Nickname Input Quick Field */}
-        <div className="mb-4">
-          <label className="block text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 mb-1.5">
-            {t('yourNickname')}
-          </label>
-          <input
-            type="text"
-            value={playerName}
-            onChange={(e) => setPlayerName(e.target.value)}
-            placeholder={t('nicknamePlaceholder')}
-            maxLength={24}
-            className="w-full px-4 py-3 rounded-xl border-2 border-fg-base font-mono text-base focus:outline-none focus:border-arcade-amber bg-panel text-fg-base transition-colors"
-          />
-        </div>
-
-        {/* Web-Only PWA Install Banner (NEVER rendered on Android APK or Standalone) */}
-        {installPrompt && !isInstallDismissed && (
-          <div className="mb-4 p-3 rounded-xl bg-gradient-to-r from-arcade-amber/15 to-arcade-purple/15 border-2 border-arcade-amber flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <Download size={18} className="text-arcade-amber shrink-0" />
-              <div className="min-w-0">
-                <div className="text-xs font-black uppercase text-fg-base leading-tight">{t('installAppTitle')}</div>
-                <div className="text-[10px] font-mono opacity-70 truncate">{t('installAppSub')}</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                className="px-2.5 py-1 bg-arcade-amber text-black font-black uppercase text-xs rounded-lg arcade-shadow-sm hover:scale-105 active:scale-95 transition-all cursor-pointer"
-              >
-                {t('installBtn')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsInstallDismissed(true)}
-                className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 opacity-60 hover:opacity-100 cursor-pointer"
-                aria-label="Dismiss"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Avatar & Board Theme Customizer */}
-        <div className="mb-5 space-y-3">
-          <div>
-            <label className="block text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 mb-1.5">
-              {t('chooseAvatar')}
-            </label>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 select-none">
-              {AVATARS.map((av) => (
-                <button
-                  key={av}
-                  type="button"
-                  onClick={() => {
-                    sound.playPop();
-                    setPlayerAvatar(av);
-                  }}
-                  className={`w-9 h-9 rounded-xl border-2 text-lg flex items-center justify-center transition-all cursor-pointer shrink-0 ${
-                    playerAvatar === av
-                      ? 'border-arcade-amber bg-arcade-amber/20 scale-110 shadow-sm'
-                      : 'border-card-border bg-panel hover:border-fg-base'
-                  }`}
-                >
-                  {av}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between pt-1">
-            <span className="text-[11px] font-mono font-bold uppercase tracking-wider opacity-70 flex items-center gap-1">
-              <Palette size={13} className="text-arcade-amber" /> {t('themeLabel')}
-            </span>
-            <div className="flex items-center gap-1.5">
-              {THEMES.map((th) => (
-                <button
-                  key={th.id}
-                  type="button"
-                  onClick={() => {
-                    sound.playPop();
-                    setBoardTheme(th.id);
-                  }}
-                  className={`px-2 py-0.5 rounded-lg border-2 font-mono text-[10px] font-black uppercase flex items-center gap-1 transition-all cursor-pointer ${
-                    boardTheme === th.id
-                      ? 'border-fg-base bg-fg-base text-bg-base scale-105'
-                      : 'border-card-border bg-panel hover:border-fg-base'
-                  }`}
-                >
-                  <span className={`w-2 h-2 rounded-full ${th.dot}`} />
-                  <span>{th.name}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Mini Interactive Board Preview */}
-          <div className="p-2 rounded-xl bg-panel-subtle border border-card-border/70 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[10px] font-mono font-bold uppercase opacity-60">{t('boardStylePreview')}</div>
-              <div className="text-xs font-black uppercase text-fg-base flex items-center gap-1.5 mt-0.5">
-                <span>{THEMES.find(t => t.id === boardTheme)?.name} Grid</span>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-1 shrink-0">
-              {[7, 14, 21].map((n, idx) => (
-                <div
-                  key={n}
-                  className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center font-black font-mono text-[10px] transition-all ${
-                    idx === 0 
-                      ? 'bg-panel border-card-border text-fg-base/60' 
-                      : idx === 1
-                      ? `${THEME_ACCENTS[boardTheme]?.bg || 'bg-amber-500/15'} ${THEME_ACCENTS[boardTheme]?.border || 'border-amber-400'} ring-1 ${THEME_ACCENTS[boardTheme]?.ring || 'ring-amber-400'} animate-pulse`
-                      : 'bg-panel border-fg-base text-fg-base'
-                  }`}
-                >
-                  {n}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Career Stats, XP Level & Daily Streak Bar with Trophies Button */}
-        <div className="mb-5 p-3 rounded-xl bg-panel-subtle border border-card-border font-mono text-xs space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3 text-center">
-              <div>
-                <span className="text-[9px] opacity-60 block uppercase font-bold">{t('recordLabel')}</span>
-                <span className="font-black text-arcade-amber">{stats.matchesWon}W / {stats.matchesPlayed}M</span>
-              </div>
-              <div className="h-6 w-px bg-card-border/60" />
-              <div>
-                <span className="text-[9px] opacity-60 block uppercase font-bold">{t('streakLabel')}</span>
-                <span className="font-black text-emerald-500">{stats.currentStreak} 🔥</span>
-              </div>
-              <div className="h-6 w-px bg-card-border/60" />
-              <div>
-                <span className="text-[9px] opacity-60 block uppercase font-bold">Daily</span>
-                <span className="font-black text-sky-500">{stats.dailyStreak || 0}d 📅</span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => { sound.playPop(); setIsAchievementsOpen(true); }}
-              className="px-2.5 py-1 rounded-lg border border-card-border bg-panel hover:border-arcade-amber text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-            >
-              <Trophy size={13} className="text-arcade-amber" />
-              <span>{t('trophiesBtn')} ({unlockedAchievementsCount}/{achievements.length})</span>
-            </button>
-          </div>
-
-          <div className="pt-2 border-t border-card-border/60">
-            <div className="flex items-center justify-between text-[10px] mb-1">
-              <span className="font-black uppercase text-fg-base flex items-center gap-1">
-                <span>{levelInfo.badge}</span>
-                <span>Lv.{levelInfo.level} {levelInfo.tier}</span>
-              </span>
-              <span className="opacity-70">{levelInfo.xp} / {levelInfo.nextLevelXp} XP</span>
-            </div>
-            <div className="w-full h-1.5 rounded-full bg-card-border/60 overflow-hidden">
-              <div
-                className="h-full bg-arcade-amber rounded-full transition-all duration-500"
-                style={{ width: `${levelInfo.progressPct}%` }}
+        {/* Responsive Grid: Stacked Compact Mobile / 2-Column Desktop */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-7 items-start">
+          {/* Left Column: Player Setup & Career Card */}
+          <div className="md:col-span-5 space-y-3">
+            {/* Nickname Input */}
+            <div>
+              <label className="block text-[10px] font-mono font-bold uppercase tracking-wider opacity-70 mb-1">
+                {t('yourNickname')}
+              </label>
+              <input
+                type="text"
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value)}
+                placeholder={t('nicknamePlaceholder')}
+                maxLength={24}
+                className="w-full px-3.5 py-2.5 rounded-xl border-2 border-fg-base font-mono text-sm sm:text-base focus:outline-none focus:border-arcade-amber bg-panel text-fg-base transition-colors"
               />
             </div>
+
+            {/* Avatar & Theme Customizer */}
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-[10px] font-mono font-bold uppercase tracking-wider opacity-70 mb-1">
+                  {t('chooseAvatar')}
+                </label>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 select-none">
+                  {AVATARS.map((av) => (
+                    <button
+                      key={av}
+                      type="button"
+                      onClick={() => {
+                        sound.playPop();
+                        setPlayerAvatar(av);
+                      }}
+                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border-2 text-base sm:text-lg flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                        playerAvatar === av
+                          ? 'border-arcade-amber bg-arcade-amber/20 scale-105 shadow-sm'
+                          : 'border-card-border bg-panel hover:border-fg-base'
+                      }`}
+                    >
+                      {av}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider opacity-70 flex items-center gap-1 shrink-0">
+                  <Palette size={12} className="text-arcade-amber" /> {t('themeLabel')}
+                </span>
+                <div className="flex items-center gap-1 flex-wrap justify-end">
+                  {THEMES.map((th) => (
+                    <button
+                      key={th.id}
+                      type="button"
+                      onClick={() => {
+                        sound.playPop();
+                        setBoardTheme(th.id);
+                      }}
+                      className={`px-2 py-0.5 rounded-lg border-2 font-mono text-[10px] font-black uppercase flex items-center gap-1 transition-all cursor-pointer ${
+                        boardTheme === th.id
+                          ? 'border-fg-base bg-fg-base text-bg-base scale-105'
+                          : 'border-card-border bg-panel hover:border-fg-base'
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${th.dot}`} />
+                      <span>{th.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Mini Board Preview (Desktop Only to keep Mobile clean) */}
+              <div className="hidden md:flex p-2.5 rounded-xl bg-panel-subtle border border-card-border/70 items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono font-bold uppercase opacity-60">{t('boardStylePreview')}</div>
+                  <div className="text-xs font-black uppercase text-fg-base mt-0.5">
+                    {THEMES.find(th => th.id === boardTheme)?.name} Grid
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-1 shrink-0">
+                  {[7, 14, 21].map((n, idx) => (
+                    <div
+                      key={n}
+                      className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center font-black font-mono text-[10px] transition-all ${
+                        idx === 0
+                          ? 'bg-panel border-card-border text-fg-base/60'
+                          : idx === 1
+                          ? `${THEME_ACCENTS[boardTheme]?.bg || 'bg-amber-500/15'} ${THEME_ACCENTS[boardTheme]?.border || 'border-amber-400'} ring-1 ${THEME_ACCENTS[boardTheme]?.ring || 'ring-amber-400'} animate-pulse`
+                          : 'bg-panel border-fg-base text-fg-base'
+                      }`}
+                    >
+                      {n}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Compact Stats & XP Bar */}
+            <div className="p-2.5 sm:p-3 rounded-xl bg-panel-subtle border border-card-border font-mono text-xs space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 sm:gap-3 text-center">
+                  <div>
+                    <span className="text-[9px] opacity-60 block uppercase font-bold">{t('recordLabel')}</span>
+                    <span className="font-black text-arcade-amber">{stats.matchesWon}W/{stats.matchesPlayed}M</span>
+                  </div>
+                  <div className="h-5 w-px bg-card-border/60" />
+                  <div>
+                    <span className="text-[9px] opacity-60 block uppercase font-bold">{t('streakLabel')}</span>
+                    <span className="font-black text-emerald-500">{stats.currentStreak}🔥</span>
+                  </div>
+                  <div className="h-5 w-px bg-card-border/60" />
+                  <div>
+                    <span className="text-[9px] opacity-60 block uppercase font-bold">Daily</span>
+                    <span className="font-black text-sky-500">{stats.dailyStreak || 0}d</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => { sound.playPop(); setIsAchievementsOpen(true); }}
+                  className="md:hidden px-2 py-1 rounded-lg border border-card-border bg-panel hover:border-arcade-amber text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shrink-0"
+                >
+                  <Trophy size={12} className="text-arcade-amber" />
+                  <span>{unlockedAchievementsCount}/{achievements.length}</span>
+                </button>
+              </div>
+
+              <div className="pt-1.5 border-t border-card-border/60">
+                <div className="flex items-center justify-between text-[10px] mb-1">
+                  <span className="font-black uppercase text-fg-base flex items-center gap-1">
+                    <span>{levelInfo.badge}</span>
+                    <span>Lv.{levelInfo.level} {levelInfo.tier}</span>
+                  </span>
+                  <span className="opacity-70">{levelInfo.xp}/{levelInfo.nextLevelXp} XP</span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-card-border/60 overflow-hidden">
+                  <div
+                    className="h-full bg-arcade-amber rounded-full transition-all duration-500"
+                    style={{ width: `${levelInfo.progressPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
 
-        {/* Mode Selection Cards */}
-        <div className="space-y-3.5">
-          {/* ONLINE GAME OPTION */}
-          <button
-            type="button"
-            onClick={() => handleSelectMode('online')}
-            className="w-full p-4 rounded-xl border-2 border-fg-base bg-panel hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.99] arcade-shadow transition-all text-left flex items-start gap-4 group"
-          >
-            <div className="w-11 h-11 rounded-lg bg-arcade-amber text-black border-2 border-fg-base flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition-transform">
-              <Globe size={22} />
+          {/* Right Column: Mode Cards & Install */}
+          <div className="md:col-span-7 space-y-3">
+            <div className="hidden md:block text-[10px] font-mono font-bold uppercase tracking-wider opacity-70">
+              {t('chooseModePrompt')}
             </div>
-            <div className="flex-1">
-              <div className="flex items-center justify-between">
-                <h3 className="font-black uppercase tracking-tight text-base sm:text-lg text-fg-base flex items-center gap-2">
-                  {t('onlineGame')}
-                </h3>
-                <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-                  {t('globalCloud')}
-                </span>
+
+            {/* Web-Only PWA Install Banner */}
+            {installPrompt && !isInstallDismissed && (
+              <div className="p-2.5 rounded-xl bg-gradient-to-r from-arcade-amber/15 to-arcade-purple/15 border-2 border-arcade-amber flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Download size={16} className="text-arcade-amber shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-black uppercase text-fg-base leading-tight">{t('installAppTitle')}</div>
+                    <div className="text-[10px] font-mono opacity-70 truncate">{t('installAppSub')}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleInstallClick}
+                    className="px-2.5 py-1 bg-arcade-amber text-black font-black uppercase text-[11px] rounded-lg arcade-shadow-sm cursor-pointer"
+                  >
+                    {t('installBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsInstallDismissed(true)}
+                    className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 opacity-60 hover:opacity-100 cursor-pointer"
+                    aria-label="Dismiss"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
               </div>
-              <p className="text-xs font-mono text-fg-base opacity-75 mt-0.5 leading-relaxed">
-                {t('onlineDesc')}
-              </p>
-            </div>
-          </button>
+            )}
 
-          {/* LOCAL GAME OPTION */}
-          <button
-            type="button"
-            onClick={() => handleSelectMode('local')}
-            className="w-full p-4 rounded-xl border-2 border-fg-base bg-panel hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.99] arcade-shadow transition-all text-left flex items-start gap-4 group"
-          >
-            <div className="w-11 h-11 rounded-lg bg-arcade-purple text-white border-2 border-fg-base flex items-center justify-center shrink-0 mt-0.5 group-hover:scale-105 transition-transform">
-              <Wifi size={22} className="text-arcade-amber" />
-            </div>
-            <div className="flex-1">
-              <div className="flex items-center justify-between">
-                <h3 className="font-black uppercase tracking-tight text-base sm:text-lg text-fg-base flex items-center gap-2">
-                  {t('localHotspot')}
-                </h3>
-                <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-arcade-amber/15 text-arcade-amber border border-arcade-amber/40">
-                  {t('offlineReady')}
-                </span>
+            {/* ONLINE GAME OPTION */}
+            <button
+              type="button"
+              onClick={() => handleSelectMode('online')}
+              className="w-full p-3.5 md:p-5 rounded-xl border-2 border-fg-base bg-panel hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.99] arcade-shadow transition-all text-left flex items-center gap-3.5 group cursor-pointer"
+            >
+              <div className="w-10 h-10 md:w-12 md:h-12 rounded-lg bg-arcade-amber text-black border-2 border-fg-base flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <Globe size={20} />
               </div>
-              <p className="text-xs font-mono text-fg-base opacity-75 mt-0.5 leading-relaxed">
-                {t('localDesc')}
-              </p>
-              {!isNative && typeof window !== 'undefined' && window.location.protocol === 'https:' && (
-                <span className="block mt-1 text-[10px] text-arcade-amber font-semibold">
-                  💡 Offline local mode requires Android APK or HTTP local URL
-                </span>
-              )}
-            </div>
-          </button>
-        </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-black uppercase tracking-tight text-base md:text-lg text-fg-base">
+                    {t('onlineGame')}
+                  </h3>
+                  <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shrink-0">
+                    {t('globalCloud')}
+                  </span>
+                </div>
+                <p className="text-xs font-mono text-fg-base opacity-75 mt-0.5 truncate">
+                  {t('onlineDesc')}
+                </p>
+              </div>
+            </button>
 
-        {/* Feature Badges */}
-        <div className="mt-6 pt-4 border-t-2 border-card-border flex items-center justify-around text-[11px] font-mono opacity-70 text-center">
-          <span className="flex items-center gap-1">
-            <Gamepad2 size={13} /> {t('playersCountBadge')}
-          </span>
-          <span>•</span>
-          <span className="flex items-center gap-1">
-            <Smartphone size={13} /> {t('hotspotSupportBadge')}
-          </span>
-          <span>•</span>
-          <span className="flex items-center gap-1">
-            <ShieldCheck size={13} /> {t('authoritativeBadge')}
-          </span>
+            {/* LOCAL GAME OPTION */}
+            <button
+              type="button"
+              onClick={() => handleSelectMode('local')}
+              className="w-full p-3.5 md:p-5 rounded-xl border-2 border-fg-base bg-panel hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.99] arcade-shadow transition-all text-left flex items-center gap-3.5 group cursor-pointer"
+            >
+              <div className="w-10 h-10 md:w-12 md:h-12 rounded-lg bg-arcade-purple text-white border-2 border-fg-base flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <Wifi size={20} className="text-arcade-amber" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-black uppercase tracking-tight text-base md:text-lg text-fg-base">
+                    {t('localHotspot')}
+                  </h3>
+                  <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-arcade-amber/15 text-arcade-amber border border-arcade-amber/40 shrink-0">
+                    {t('offlineReady')}
+                  </span>
+                </div>
+                <p className="text-xs font-mono text-fg-base opacity-75 mt-0.5 truncate">
+                  {t('localDesc')}
+                </p>
+                {!isNative && typeof window !== 'undefined' && window.location.protocol === 'https:' && (
+                  <span className="block mt-1 text-[10px] text-arcade-amber font-semibold">
+                    APK or local HTTP URL required
+                  </span>
+                )}
+              </div>
+            </button>
+
+            {/* Compact Feature Badges */}
+            <div className="pt-2.5 border-t border-card-border flex items-center justify-around text-[11px] font-mono opacity-70 text-center">
+              <span className="flex items-center gap-1">
+                <Gamepad2 size={12} /> {t('playersCountBadge')}
+              </span>
+              <span>•</span>
+              <span className="flex items-center gap-1">
+                <Smartphone size={12} /> {t('hotspotSupportBadge')}
+              </span>
+              <span>•</span>
+              <span className="flex items-center gap-1">
+                <ShieldCheck size={12} /> {t('authoritativeBadge')}
+              </span>
+            </div>
+          </div>
         </div>
       </motion.div>
 

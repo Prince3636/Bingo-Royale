@@ -116,7 +116,7 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-bg-base p-4 sm:p-6 font-sans relative overflow-x-hidden">
+    <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-bg-base px-4 pb-6 pt-14 sm:pt-16 md:p-8 font-sans relative overflow-x-hidden">
       {/* Background Decorative Ambient Gradients */}
       <div className="absolute top-1/4 -left-20 w-72 h-72 bg-arcade-amber/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 -right-20 w-72 h-72 bg-arcade-purple/10 rounded-full blur-3xl pointer-events-none" />
@@ -125,57 +125,80 @@ export const AuthPage: React.FC = () => {
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35 }}
-        className="w-full max-w-[440px] bg-panel border-3 border-fg-base arcade-shadow-lg p-5 sm:p-8 relative z-10 rounded-2xl"
+        className="w-full max-w-[420px] md:max-w-3xl bg-panel border-3 border-fg-base arcade-shadow-lg p-4 sm:p-6 md:p-7 relative z-10 rounded-2xl"
       >
-        {/* Top Header & Branding */}
-        <div className="flex items-center gap-3.5 mb-5 sm:mb-6">
-          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-arcade-amber border-2 border-fg-base arcade-shadow-sm flex items-center justify-center shrink-0 text-black">
-            <Trophy className="w-6 h-6 sm:w-8 sm:h-8" />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-arcade-amber">
-              <Sparkles size={12} />
-              <span>{t('subtitle')}</span>
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-7 items-start">
+          {/* Left Column (Branding + Server Status + Modes Summary on Desktop) */}
+          <div className="md:col-span-5 space-y-4">
+            {/* Top Header & Branding */}
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-arcade-amber border-2 border-fg-base arcade-shadow-sm flex items-center justify-center shrink-0 text-black">
+                <Trophy className="w-6 h-6 sm:w-7 sm:h-7" />
+              </div>
+              <div>
+                <div className="flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-arcade-amber">
+                  <Sparkles size={11} />
+                  <span>{t('subtitle')}</span>
+                </div>
+                <h1 className="text-xl sm:text-2xl font-black tracking-tight uppercase italic leading-none text-fg-base">
+                  {t('appName')}
+                </h1>
+              </div>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight uppercase italic leading-none text-fg-base">
-              {t('appName')}
-            </h1>
-          </div>
-        </div>
 
-        {/* Server Connection Status Badge with Cold-Start Notice */}
-        <div className="mb-5 flex flex-col gap-1.5 px-3 py-2 rounded-lg bg-panel border border-card-border text-[11px] font-mono">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              {isConnected ? (
-                <>
-                  <span className="relative flex h-2.5 w-2.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
-                  </span>
-                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">Server Online</span>
-                </>
-              ) : (
-                <>
-                  <span className="w-2.5 h-2.5 rounded-full bg-arcade-amber animate-pulse" />
-                  <span className="font-semibold text-arcade-amber">
-                    {connectionStatus === 'reconnecting' ? 'Reconnecting...' : 'Connecting...'}
-                  </span>
-                </>
+            {/* Server Connection Status Badge */}
+            <div className="flex flex-col gap-1 px-3 py-2 rounded-lg bg-panel-subtle border border-card-border text-[11px] font-mono">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  {isConnected ? (
+                    <>
+                      <span className="relative flex h-2.5 w-2.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+                      </span>
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">Online</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-2.5 h-2.5 rounded-full bg-arcade-amber animate-pulse" />
+                      <span className="font-semibold text-arcade-amber">
+                        {connectionStatus === 'reconnecting' ? 'Reconnecting...' : 'Connecting...'}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <span className="text-fg-base opacity-50 flex items-center gap-1">
+                  {isConnected ? <Wifi size={12} /> : <WifiOff size={12} />}
+                  <span>v2.0</span>
+                </span>
+              </div>
+              {!isConnected && isSlowConnecting && (
+                <div className="text-[10px] text-arcade-amber font-semibold pt-1 border-t border-card-border/50 animate-pulse">
+                  ⏳ Server waking up (~30s)...
+                </div>
               )}
             </div>
-            <span className="text-fg-base opacity-50 flex items-center gap-1">
-              {isConnected ? <Wifi size={12} /> : <WifiOff size={12} />}
-              <span>v2.0</span>
-            </span>
-          </div>
-          {!isConnected && isSlowConnecting && (
-            <div className="text-[10px] text-arcade-amber font-semibold pt-1 border-t border-card-border/50 animate-pulse flex items-center gap-1">
-              <span>⏳</span>
-              <span>Cloud instance waking up from sleep (~30s)... Please hold tight!</span>
+
+            {/* Desktop Rulesets Summary */}
+            <div className="hidden md:block p-3.5 rounded-xl bg-panel-subtle border border-card-border space-y-2 text-xs font-mono">
+              <div className="text-[10px] font-black uppercase tracking-wider text-arcade-amber">Modes</div>
+              <div className="flex items-center justify-between opacity-85">
+                <span>Classic</span>
+                <span className="opacity-60">5 Lines • 15s</span>
+              </div>
+              <div className="flex items-center justify-between opacity-85">
+                <span>⚡ Speed Blitz</span>
+                <span className="opacity-60">5 Lines • 5s</span>
+              </div>
+              <div className="flex items-center justify-between opacity-85">
+                <span>⬛ Blackout</span>
+                <span className="opacity-60">All 25 • 15s</span>
+              </div>
             </div>
-          )}
-        </div>
+          </div>
+
+          {/* Right Column (Play Actions & Forms) */}
+          <div className="md:col-span-7">
 
         {/* Error Alert Box with Dismiss Button */}
         {error && (
@@ -390,10 +413,12 @@ export const AuthPage: React.FC = () => {
             </motion.form>
           )}
         </AnimatePresence>
+          </div>
+        </div>
       </motion.div>
 
       {/* Footer Tagline & Crawl-Friendly Links */}
-      <div className="mt-6 flex flex-col items-center gap-2 text-center">
+      <div className="mt-5 flex flex-col items-center gap-1.5 text-center">
         <div className="flex items-center justify-center flex-wrap gap-3 text-xs font-mono">
           <a
             href="/how-to-play.html"
@@ -417,7 +442,7 @@ export const AuthPage: React.FC = () => {
           </a>
         </div>
         <p className="text-[11px] font-mono text-fg-base opacity-40">
-          Real-time Authoritative Multiplayer • Designed for Mobile &amp; Desktop
+          {t('footerModeTagline')}
         </p>
       </div>
 
