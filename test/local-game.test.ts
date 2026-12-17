@@ -115,8 +115,46 @@ async function runLocalMultiplayerTests() {
   assert(typeof LocalServer.openBatterySettings === 'function', 'LocalServer must have openBatterySettings');
   console.log('✓ LocalServer Notification & Background Service interface verified');
 
+  // 10. Multi-round progression (Best of 3 auto-advances to Round 2)
+  console.log('[10/10] Testing Local multi-round progression (Round 1 -> Round 2)...');
+  const multiManager = new LocalRoomManager({
+    broadcast: () => {},
+    sendToClient: () => {},
+  });
+  const { room: multiRoom, playerId: mHostId } = multiManager.createRoom('MultiHost');
+  multiManager.joinRoom('m_guest', 'MultiGuest');
+  const mGuestId = multiManager.getRoomState()!.players[1].id;
+  multiManager.setRounds(mHostId, 3);
+  multiManager.setPlayerReady(mGuestId, true);
+  assert.strictEqual(multiManager.startGame(mHostId).success, true);
+
+  let mState = multiManager.getRoomState()!;
+  let safetyCalls = 0;
+  while (mState.status === 'playing' && !mState.winner && safetyCalls < 25) {
+    const active = mState.players.find(p => p.id === mState.currentTurn)!;
+    const flatBoard = active.board.flat();
+    const uncalled = flatBoard.find(n => !mState.drawnNumbers.includes(n));
+    if (!uncalled) break;
+    const idx = flatBoard.indexOf(uncalled);
+    multiManager.markNumber(active.id, Math.floor(idx / 5), idx % 5);
+    mState = multiManager.getRoomState()!;
+    safetyCalls++;
+  }
+  assert(mState.winner, 'Round 1 should finish with a round winner');
+  assert.strictEqual(mState.currentRound, 1);
+  assert.strictEqual(mState.status, 'playing', 'Multi-round match should stay playing until targetRounds');
+
+  // Wait for 5s auto-advance timer to trigger Round 2
+  await new Promise(resolve => setTimeout(resolve, 5200));
+  mState = multiManager.getRoomState()!;
+  assert.strictEqual(mState.currentRound, 2, 'LocalRoomManager must automatically advance to Round 2');
+  assert.strictEqual(mState.winner, null, 'Winner must reset for Round 2');
+  assert.strictEqual(mState.drawnNumbers.length, 0, 'Drawn numbers must reset for Round 2');
+  multiManager.destroy();
+  console.log('✓ Local multi-round progression verified (Round 1 -> Round 2)');
+
   console.log('\n==================================================');
-  console.log('ALL 9/9 LOCAL MULTIPLAYER TESTS PASSED!');
+  console.log('ALL 10/10 LOCAL MULTIPLAYER TESTS PASSED!');
   console.log('==================================================');
 }
 

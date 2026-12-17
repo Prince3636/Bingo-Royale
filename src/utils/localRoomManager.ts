@@ -15,6 +15,7 @@ export class LocalRoomManager {
   private callbacks: LocalRoomManagerCallbacks;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private botTimer: ReturnType<typeof setTimeout> | null = null;
+  private roundTimer: ReturnType<typeof setTimeout> | null = null;
   private disconnectTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
 
   private readonly TURN_TIME_LIMIT_SECONDS = 15;
@@ -430,18 +431,63 @@ export class LocalRoomManager {
   }
 
   private handleRoundWinner(winnerPlayer: Player): void {
-    if (!this.room) return;
+    if (!this.room || this.room.winner) return;
     this.clearTurnTimer();
     this.clearBotTimer();
 
     winnerPlayer.score += 1;
-    this.room.winner = winnerPlayer;
+    this.room.winner = { ...winnerPlayer };
     this.room.lastActivity = Date.now();
 
-    if (this.room.currentRound >= this.room.targetRounds) {
+    if (this.room.currentRound < this.room.targetRounds) {
+      this.clearRoundTimer();
+      this.roundTimer = setTimeout(() => {
+        this.startNextRound();
+      }, 5000);
+    } else {
       this.room.status = 'finished';
       const sorted = [...this.room.players].sort((a, b) => b.score - a.score);
-      this.room.overallWinner = sorted[0] || winnerPlayer;
+      this.room.overallWinner = { ...(sorted[0] || winnerPlayer) };
+    }
+  }
+
+  private startNextRound(): void {
+    if (!this.room) return;
+    this.roundTimer = null;
+
+    this.room.currentRound += 1;
+    this.room.winner = null;
+    this.room.drawnNumbers = [];
+    this.room.lastActivity = Date.now();
+
+    this.room.players.forEach(p => {
+      p.board = generateBingoBoard();
+      p.marked = Array(5).fill(null).map(() => Array(5).fill(false));
+      p.marked[2][2] = true;
+      p.completedLines = 0;
+    });
+
+    const activePlayers = this.room.players.filter(p => p.connected || p.isBot);
+    const nextTurnPlayer = activePlayers[Math.floor(Math.random() * activePlayers.length)] || this.room.players[0];
+    const turnSeconds = this.room.turnTimeLimitSeconds || getTurnSecondsForVariant(this.room.gameVariant || 'classic', this.TURN_TIME_LIMIT_SECONDS);
+    this.room.turnTimeLimitSeconds = turnSeconds;
+    this.room.currentTurn = nextTurnPlayer.id;
+    this.room.turnId = (this.room.turnId || 0) + 1;
+    this.room.turnStartedAt = Date.now();
+    this.room.turnDeadline = this.room.turnStartedAt + (turnSeconds * 1000);
+
+    this.scheduleTurnTimer(this.room.turnId, nextTurnPlayer.id, turnSeconds);
+    this.notifyState();
+
+    if (nextTurnPlayer.isBot) {
+      this.scheduleBotTurn(turnSeconds);
+    }
+  }
+
+  private clearRoundTimer(): void {
+    if (this.roundTimer) {
+      clearTimeout(this.roundTimer);
+      this.roundTimer = null;
     }
   }
 
@@ -645,6 +691,7 @@ export class LocalRoomManager {
 
     this.clearTurnTimer();
     this.clearBotTimer();
+    this.clearRoundTimer();
 
     this.room.status = 'waiting';
     this.room.drawnNumbers = [];
@@ -688,6 +735,7 @@ export class LocalRoomManager {
   public destroy(): void {
     this.clearTurnTimer();
     this.clearBotTimer();
+    this.clearRoundTimer();
     for (const timer of this.disconnectTimers.values()) {
       clearTimeout(timer);
     }
